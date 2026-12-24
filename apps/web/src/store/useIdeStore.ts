@@ -83,6 +83,8 @@ interface IdeState {
   activeJobId: string | null;
   execStatus: string;
   execRuntimeLabel: string;
+  execDurationSec: string | null;
+  execCompletedOk: boolean;
   stdout: string;
   stderr: string;
   stdin: string;
@@ -193,6 +195,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   activeJobId: null,
   execStatus: "idle",
   execRuntimeLabel: "",
+  execDurationSec: null,
+  execCompletedOk: false,
   stdout: "",
   stderr: "",
   stdin: "",
@@ -680,6 +684,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         htmlPreviewDoc: doc,
         execStatus: "completed",
         execRuntimeLabel: "HTML5 Browser Sandbox",
+        execDurationSec: "0.01",
+        execCompletedOk: true,
         stdout: "Rendered live HTML/CSS preview in sandboxed iframe.",
         stderr: "",
         bottomTabCode: "preview",
@@ -694,6 +700,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         isRunningCode: true,
         execStatus: "running",
         execRuntimeLabel: "Browser Web Worker (Isolated)",
+        execDurationSec: null,
+        execCompletedOk: false,
         stdout: "",
         stderr: "",
         bottomTabCode: "output",
@@ -703,6 +711,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set({
         isRunningCode: false,
         execStatus: `${res.status} (${res.durationMs}ms)`,
+        execDurationSec: (res.durationMs / 1000).toFixed(2),
+        execCompletedOk: res.status === "completed",
         stdout: res.stdout,
         stderr: res.stderr,
       });
@@ -719,6 +729,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       isRunningCode: true,
       execStatus: "queued",
       execRuntimeLabel: `${det.language.runtime_id} (Server Isolated Worker)`,
+      execDurationSec: null,
+      execCompletedOk: false,
       stdout: "",
       stderr: "",
       bottomTabCode: "output",
@@ -751,7 +763,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           } else if (ev.type === "stderr") {
             set((s) => ({ stderr: s.stderr + ev.payload }));
           } else if (ev.type === "done") {
-            set({ isRunningCode: false, execStatus: ev.payload, activeJobId: null });
+            const msMatch = /(\d+)ms/.exec(ev.payload);
+            const sec = msMatch ? (Number(msMatch[1]) / 1000).toFixed(2) : null;
+            const ok = ev.status === "completed" || ev.payload.includes("completed");
+            set({
+              isRunningCode: false,
+              execStatus: ev.payload,
+              execDurationSec: sec,
+              execCompletedOk: ok,
+              activeJobId: null,
+            });
             es.close();
             activeEventSource = null;
           }
