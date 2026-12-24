@@ -45,15 +45,15 @@ export function FileExplorer() {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-h-0 select-none bg-[#1F2435]">
+    <div className="flex-1 flex flex-col min-h-0 select-none bg-[#11141a]">
       {/* Explorer Header */}
-      <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#343B55]">
-        <span className="text-[13px] font-semibold text-[#E9EBF4]">Explorer</span>
+      <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#232834]">
+        <span className="text-[13px] font-semibold text-[#f0f2f5]">Explorer</span>
         <button
           type="button"
           onClick={() => setCreating((v) => !v)}
           title="New file by extension"
-          className="p-1 rounded-[6px] hover:bg-[#272D42] text-[#9BA3C0] hover:text-[#E9EBF4] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
+          className="p-1 rounded-[6px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
         >
           <Plus className="w-4 h-4" />
         </button>
@@ -61,14 +61,14 @@ export function FileExplorer() {
 
       {/* Inline New File Input */}
       {creating && (
-        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-[#343B55] bg-[#171B28] space-y-1">
+        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-[#232834] bg-[#0a0c10] space-y-1">
           <input
             type="text"
             autoFocus
             value={newFilename}
             onChange={(e) => setNewFilename(e.target.value)}
             placeholder="e.g. utils.py, data.csv"
-            className="w-full px-2.5 py-1.5 rounded-[6px] bg-[#1F2435] border border-[#F2B441] font-mono text-[12px] text-[#E9EBF4] focus:outline-none"
+            className="w-full px-2.5 py-1.5 rounded-[6px] bg-[#11141a] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
           />
           {liveDetection && (
             <div className="text-[11px] flex items-center justify-between">
@@ -77,7 +77,7 @@ export function FileExplorer() {
                   ? "Plain text, can't be run"
                   : liveDetection.language.display_name}
               </span>
-              <span className="font-mono text-[#9BA3C0]">
+              <span className="font-mono text-[#8b949e]">
                 {liveDetection.language.runnable ? liveDetection.language.runtime_id : "text"}
               </span>
             </div>
@@ -105,7 +105,7 @@ export function FileExplorer() {
                   value={renameDraft}
                   onChange={(e) => setRenameDraft(e.target.value)}
                   onBlur={() => setRenamingPath(null)}
-                  className="w-full px-2 py-1 rounded-[6px] bg-[#171B28] border border-[#F2B441] font-mono text-[12px] text-[#E9EBF4] focus:outline-none"
+                  className="w-full px-2 py-1 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
                 />
               </form>
             );
@@ -116,12 +116,12 @@ export function FileExplorer() {
               key={f.path}
               onClick={() => selectFile(f.path)}
               className={`group h-[32px] px-2.5 rounded-[6px] flex items-center justify-between gap-2 cursor-pointer transition ${
-                active ? "bg-[#272D42] text-[#E9EBF4]" : "text-[#9BA3C0] hover:bg-[#272D42]/60 hover:text-[#E9EBF4]"
+                active ? "bg-[#181c24] text-[#f0f2f5]" : "text-[#8b949e] hover:bg-[#181c24]/60 hover:text-[#f0f2f5]"
               }`}
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 <span
-                  className="w-[34px] h-[18px] rounded-[4px] font-mono text-[10px] font-semibold text-[#171B28] flex items-center justify-center shrink-0"
+                  className="w-[34px] h-[18px] rounded-[4px] font-mono text-[10px] font-semibold text-[#0a0c10] flex items-center justify-center shrink-0"
                   style={{ backgroundColor: extColor }}
                 >
                   {extLabel}
@@ -139,7 +139,7 @@ export function FileExplorer() {
                     setRenameDraft(f.path);
                   }}
                   title="Rename file"
-                  className="p-1 rounded hover:bg-[#343B55] text-[#9BA3C0] hover:text-[#E9EBF4]"
+                  className="p-1 rounded hover:bg-[#232834] text-[#8b949e] hover:text-[#f0f2f5]"
                 >
                   <Pencil className="w-3 h-3" />
                 </button>
@@ -150,7 +150,7 @@ export function FileExplorer() {
                     void deleteFile(f.path);
                   }}
                   title="Delete file"
-                  className="p-1 rounded hover:bg-[#343B55] text-[#9BA3C0] hover:text-[#FF7A8A]"
+                  className="p-1 rounded hover:bg-[#232834] text-[#8b949e] hover:text-[#FF7A8A]"
                 >
                   <Trash2 className="w-3 h-3" />
                 </button>
@@ -161,7 +161,7 @@ export function FileExplorer() {
       </div>
 
       {/* Footer Hint matching 2-code-editor.png */}
-      <div className="px-3.5 py-2.5 border-t border-[#343B55] text-[11px] text-[#9BA3C0] leading-snug">
+      <div className="px-3.5 py-2.5 border-t border-[#232834] text-[11px] text-[#8b949e] leading-snug">
         Type a name with an extension to create a file
       </div>
     </div>
