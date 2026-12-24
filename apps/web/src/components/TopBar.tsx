@@ -1,36 +1,39 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   CheckCircle2,
-  Cloud,
   Code2,
   Database,
-  Download,
-  FolderPlus,
-  HardDrive,
-  Loader2,
   LogOut,
+  PanelBottom,
+  PanelLeft,
   Play,
-  RefreshCw,
-  Save,
+  Search,
   Square,
-  Trophy,
 } from "lucide-react";
-import { detectLanguageClient } from "@/lib/languageRegistry";
 import { exportWorkspaceAsZip } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
 
 interface TopBarProps {
   onOpenNewProject: () => void;
+  onTriggerOpenFolder: () => void;
 }
 
-export function TopBar({ onOpenNewProject }: TopBarProps) {
+type MenuKey = "file" | "view" | "run" | "sql" | "help" | null;
+
+export function TopBar({ onOpenNewProject, onTriggerOpenFolder }: TopBarProps) {
   const {
     user,
     logout,
     activeMode,
     setActiveMode,
+    sidebarOpen,
+    setSidebarOpen,
+    bottomCollapsed,
+    setBottomCollapsed,
+    setCommandPaletteOpen,
+    setActivityView,
     projects,
     activeProject,
     loadProject,
@@ -38,7 +41,6 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     localFolderName,
     files,
     activeFilePath,
-    saveStatus,
     saveFile,
     syncWithCloud,
     isRunningCode,
@@ -50,248 +52,280 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     activeChallenge,
     submitChallengeAttempt,
     setShowChallengePanel,
-    challenges,
   } = useIdeStore();
 
-  const [switchingProject, setSwitchingProject] = useState(false);
+  const [openMenu, setOpenMenu] = useState<MenuKey>(null);
+  const menuRef = useRef<HTMLDivElement>(null);
 
-  const detected = activeFilePath
-    ? detectLanguageClient(
-        activeFilePath,
-        files.map((f) => f.path)
-      )
-    : null;
+  useEffect(() => {
+    const handleClickOutside = (e: MouseEvent) => {
+      if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    window.addEventListener("mousedown", handleClickOutside);
+    return () => window.removeEventListener("mousedown", handleClickOutside);
+  }, []);
 
-  const solvedCount = challenges.filter((c) => c.solved_by_user).length;
-
-  const handleProjectChange = async (id: string) => {
-    setSwitchingProject(true);
-    try {
-      await loadProject(id);
-    } finally {
-      setSwitchingProject(false);
-    }
-  };
+  const workspaceTitle =
+    workspaceMode === "local" && localFolderName
+      ? localFolderName
+      : activeProject?.name || "CourceLink";
 
   return (
-    <header className="h-12 bg-[#0f1522] border-b border-slate-800 px-3 flex items-center justify-between gap-3 select-none shrink-0">
-      {/* Left: Brand, Project selector, Mode switch */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 pr-2 border-r border-slate-800">
-          <div className="w-7 h-7 rounded-lg bg-sky-500/15 border border-sky-500/40 flex items-center justify-center text-sky-400 font-bold text-xs">
-            U
-          </div>
-          <span className="font-semibold text-xs text-slate-100 hidden sm:inline tracking-tight">
-            Universal IDE
-          </span>
+    <header
+      ref={menuRef}
+      className="h-[35px] bg-[#181818] border-b border-[#2b2b2b] px-2.5 flex items-center justify-between gap-2 select-none shrink-0 text-[12px] text-[#cccccc]"
+    >
+      {/* Left: VS Code App Mark + Classic Menu Bar */}
+      <div className="flex items-center gap-1 min-w-0">
+        <div className="w-6 h-6 flex items-center justify-center mr-1 shrink-0" title="Universal IDE">
+          <svg viewBox="0 0 32 32" className="w-4 h-4" fill="none">
+            <path
+              d="M22.5 5.5L11.2 15.8L6.8 12.4L5 13.6L9.4 17.5L5 21.4L6.8 22.6L11.2 19.2L22.5 29.5L27 27.3V7.7L22.5 5.5ZM22.5 11.4V23.6L14.5 17.5L22.5 11.4Z"
+              fill="#0078D4"
+            />
+          </svg>
         </div>
 
-        {/* Workspace Picker */}
-        <div className="flex items-center gap-1.5">
-          {workspaceMode === "local" && localFolderName ? (
-            <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-amber-500/10 border border-amber-500/30 text-amber-300 text-xs font-medium">
-              <HardDrive className="w-3.5 h-3.5" />
-              {localFolderName}
-            </span>
-          ) : (
-            <select
-              value={activeProject?.id || ""}
-              disabled={switchingProject}
-              onChange={(e) => void handleProjectChange(e.target.value)}
-              aria-label="Active workspace project"
-              className="bg-[#161f30] border border-slate-700/80 text-slate-200 text-xs rounded-md px-2.5 py-1 max-w-[190px] focus:outline-none focus:border-sky-500"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
-          <button
-            type="button"
-            onClick={onOpenNewProject}
-            title="New Workspace Project"
-            className="p-1.5 rounded-md bg-slate-800/80 hover:bg-slate-700 text-slate-300 border border-slate-700/70"
-          >
-            <FolderPlus className="w-3.5 h-3.5" />
-          </button>
-        </div>
+        {/* Classic Menu Bar */}
+        <nav className="hidden md:flex items-center gap-0.5 relative">
+          <MenuButton label="File" open={openMenu === "file"} onClick={() => setOpenMenu(openMenu === "file" ? null : "file")}>
+            <MenuItem label="New Cloud Workspace..." onClick={() => { setOpenMenu(null); onOpenNewProject(); }} />
+            <MenuItem label="Open Local Folder..." onClick={() => { setOpenMenu(null); onTriggerOpenFolder(); }} />
+            <MenuDivider />
+            <MenuItem label="Save" shortcut="Ctrl+S" onClick={() => { setOpenMenu(null); void saveFile(); }} />
+            <MenuItem
+              label="Sync with Cloud"
+              onClick={() => { setOpenMenu(null); void syncWithCloud(false); }}
+            />
+            <MenuItem
+              label="Export Workspace ZIP"
+              onClick={() => {
+                setOpenMenu(null);
+                void exportWorkspaceAsZip(workspaceTitle, files);
+              }}
+            />
+            <MenuDivider />
+            {projects.slice(0, 5).map((p) => (
+              <MenuItem
+                key={p.id}
+                label={`Switch: ${p.name}`}
+                onClick={() => { setOpenMenu(null); void loadProject(p.id); }}
+              />
+            ))}
+          </MenuButton>
 
-        {/* Mode Toggle: Code Workspace vs SQL Lab */}
-        <div className="flex items-center bg-[#090d16] p-0.5 rounded-lg border border-slate-800 ml-1">
+          <MenuButton label="View" open={openMenu === "view"} onClick={() => setOpenMenu(openMenu === "view" ? null : "view")}>
+            <MenuItem label="Command Palette..." shortcut="Ctrl+P" onClick={() => { setOpenMenu(null); setCommandPaletteOpen(true); }} />
+            <MenuDivider />
+            <MenuItem label="Explorer" onClick={() => { setOpenMenu(null); setActivityView("explorer"); }} />
+            <MenuItem label="Search" onClick={() => { setOpenMenu(null); setActivityView("search"); }} />
+            <MenuItem label="SQL Lab" onClick={() => { setOpenMenu(null); setActivityView("sql"); }} />
+            <MenuItem label="SQL Practice" onClick={() => { setOpenMenu(null); setActivityView("practice"); }} />
+            <MenuDivider />
+            <MenuItem label="Toggle Primary Side Bar" shortcut="Ctrl+B" onClick={() => { setOpenMenu(null); setSidebarOpen(!sidebarOpen); }} />
+            <MenuItem label="Toggle Panel" shortcut="Ctrl+J" onClick={() => { setOpenMenu(null); setBottomCollapsed(!bottomCollapsed); }} />
+          </MenuButton>
+
+          <MenuButton label="Run" open={openMenu === "run"} onClick={() => setOpenMenu(openMenu === "run" ? null : "run")}>
+            <MenuItem
+              label={activeMode === "sql" ? "Execute SQL Query" : "Run Active File"}
+              shortcut="Ctrl+Enter"
+              onClick={() => {
+                setOpenMenu(null);
+                if (activeMode === "sql") void runSqlQuery();
+                else void runActiveFile();
+              }}
+            />
+            {isRunningCode && (
+              <MenuItem label="Stop Execution" onClick={() => { setOpenMenu(null); void stopExecution(); }} />
+            )}
+          </MenuButton>
+
+          <MenuButton label="SQL" open={openMenu === "sql"} onClick={() => setOpenMenu(openMenu === "sql" ? null : "sql")}>
+            <MenuItem label="Open SQL Lab" onClick={() => { setOpenMenu(null); setActiveMode("sql"); }} />
+            <MenuItem label="Browse Practice Challenges..." onClick={() => { setOpenMenu(null); setActiveMode("sql"); setShowChallengePanel(true); }} />
+          </MenuButton>
+
+          <MenuButton label="Help" open={openMenu === "help"} onClick={() => setOpenMenu(openMenu === "help" ? null : "help")}>
+            <MenuItem label="Language & Runtime Registry" onClick={() => { setOpenMenu(null); setActivityView("settings"); }} />
+            <MenuItem label="Keyboard Shortcuts (Ctrl+P)" onClick={() => { setOpenMenu(null); setCommandPaletteOpen(true); }} />
+          </MenuButton>
+        </nav>
+      </div>
+
+      {/* Center: VS Code Command Center */}
+      <button
+        type="button"
+        onClick={() => setCommandPaletteOpen(true)}
+        className="flex items-center justify-center gap-2 h-[24px] w-[320px] max-w-[38vw] px-3 rounded-[6px] bg-[#222222] hover:bg-[#2a2a2a] border border-[#3c3c3c] text-[12px] text-[#cccccc] transition truncate"
+        title="Search files & commands (Ctrl+P)"
+      >
+        <Search className="w-3.5 h-3.5 text-[#858585] shrink-0" />
+        <span className="truncate">{workspaceTitle}</span>
+        <span className="text-[11px] text-[#858585] hidden sm:inline shrink-0">— Ctrl+P</span>
+      </button>
+
+      {/* Right: Mode Switch + Run/Stop + Layout Toggles + User */}
+      <div className="flex items-center gap-1.5">
+        <div className="flex items-center bg-[#222222] border border-[#333333] rounded p-[1px] mr-1">
           <button
             type="button"
             onClick={() => setActiveMode("code")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition ${
-              activeMode === "code"
-                ? "bg-sky-500/20 text-sky-300 border border-sky-500/30"
-                : "text-slate-400 hover:text-slate-200"
+            className={`px-2 py-0.5 rounded-[3px] text-[11px] flex items-center gap-1 transition ${
+              activeMode === "code" ? "bg-[#0078d4] text-white font-medium" : "text-[#9d9d9d] hover:text-white"
             }`}
           >
-            <Code2 className="w-3.5 h-3.5" />
-            Code IDE
+            <Code2 className="w-3 h-3" />
+            <span className="hidden sm:inline">Code</span>
           </button>
           <button
             type="button"
             onClick={() => setActiveMode("sql")}
-            className={`px-2.5 py-1 rounded-md text-xs font-medium flex items-center gap-1.5 transition ${
-              activeMode === "sql"
-                ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/30"
-                : "text-slate-400 hover:text-slate-200"
+            className={`px-2 py-0.5 rounded-[3px] text-[11px] flex items-center gap-1 transition ${
+              activeMode === "sql" ? "bg-[#0078d4] text-white font-medium" : "text-[#9d9d9d] hover:text-white"
             }`}
           >
-            <Database className="w-3.5 h-3.5" />
-            SQL Lab
+            <Database className="w-3 h-3" />
+            <span className="hidden sm:inline">SQL Lab</span>
           </button>
         </div>
-      </div>
 
-      {/* Center: Compact Detected Language / SQL Engine Pill + Primary Run/Stop */}
-      <div className="flex items-center gap-2">
+        {/* Run / Stop Button */}
         {activeMode === "code" ? (
-          <>
-            {detected && (
-              <div
-                title={`Runtime: ${detected.language.runtime_id} (${detected.language.runtime_version})`}
-                className="hidden md:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-slate-800/80 border border-slate-700/70 text-[11px] text-slate-300"
-              >
-                <span className="w-1.5 h-1.5 rounded-full bg-sky-400" />
-                <span className="font-medium text-slate-100">{detected.language.display_name}</span>
-                <span className="text-slate-500">•</span>
-                <span className="text-slate-400 font-mono">
-                  {detected.language.preferred_engine === "browser_worker"
-                    ? "Browser Worker"
-                    : detected.language.preferred_engine === "browser_preview"
-                    ? "Browser Preview"
-                    : detected.language.runnable
-                    ? detected.language.runtime_version
-                    : "Read/Edit"}
-                </span>
-                {detected.matched_manifest && (
-                  <span className="ml-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-300 text-[10px]">
-                    {detected.matched_manifest}
-                  </span>
-                )}
-              </div>
-            )}
-
-            {isRunningCode ? (
-              <button
-                type="button"
-                onClick={() => void stopExecution()}
-                className="px-3.5 py-1.5 rounded-lg bg-rose-500 hover:bg-rose-400 text-white text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
-              >
-                <Square className="w-3.5 h-3.5 fill-current" />
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!activeFilePath}
-                onClick={() => void runActiveFile()}
-                className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-40 text-slate-950 text-xs font-semibold flex items-center gap-1.5 shadow-sm transition"
-              >
-                <Play className="w-3.5 h-3.5 fill-current" />
-                Run
-              </button>
-            )}
-          </>
-        ) : (
-          <>
+          isRunningCode ? (
             <button
               type="button"
-              onClick={() => setShowChallengePanel(true)}
-              className="px-2.5 py-1 rounded-lg bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-medium flex items-center gap-1.5 transition"
+              onClick={() => void stopExecution()}
+              className="h-[24px] px-2.5 rounded-[4px] bg-[#c72e0f] hover:bg-[#e03e1a] text-white text-[11px] font-medium flex items-center gap-1"
+              title="Stop execution"
             >
-              <Trophy className="w-3.5 h-3.5" />
-              Challenges ({solvedCount}/{challenges.length})
+              <Square className="w-3 h-3 fill-current" />
+              Stop
             </button>
-
+          ) : (
+            <button
+              type="button"
+              disabled={!activeFilePath}
+              onClick={() => void runActiveFile()}
+              className="h-[24px] px-2.5 rounded-[4px] bg-[#0078d4] hover:bg-[#1a8ad4] disabled:opacity-40 text-white text-[11px] font-medium flex items-center gap-1"
+              title="Run active file (Ctrl+Enter)"
+            >
+              <Play className="w-3 h-3 fill-current" />
+              Run
+            </button>
+          )
+        ) : (
+          <div className="flex items-center gap-1">
             <button
               type="button"
               disabled={isRunningSql}
               onClick={() => void runSqlQuery()}
-              className="px-3.5 py-1.5 rounded-lg bg-emerald-500 hover:bg-emerald-400 disabled:opacity-50 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition"
+              className="h-[24px] px-2.5 rounded-[4px] bg-[#0078d4] hover:bg-[#1a8ad4] disabled:opacity-40 text-white text-[11px] font-medium flex items-center gap-1"
             >
-              {isRunningSql ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Play className="w-3.5 h-3.5 fill-current" />}
-              Run SQL ({sqlEngine === "pglite" ? "PG" : sqlEngine === "duckdb" ? "DuckDB" : "SQLite"})
+              <Play className="w-3 h-3 fill-current" />
+              Run ({sqlEngine === "pglite" ? "PG" : sqlEngine === "duckdb" ? "DuckDB" : "SQLite"})
             </button>
-
             {activeChallenge && (
               <button
                 type="button"
                 disabled={isRunningSql}
                 onClick={() => void submitChallengeAttempt()}
-                className="px-3 py-1.5 rounded-lg bg-sky-500 hover:bg-sky-400 disabled:opacity-50 text-slate-950 text-xs font-semibold flex items-center gap-1.5 transition"
+                className="h-[24px] px-2.5 rounded-[4px] bg-[#16825d] hover:bg-[#1a9c70] disabled:opacity-40 text-white text-[11px] font-medium flex items-center gap-1"
               >
-                <CheckCircle2 className="w-3.5 h-3.5" />
-                Check Solution
+                <CheckCircle2 className="w-3 h-3" />
+                Grade
               </button>
             )}
-          </>
-        )}
-      </div>
-
-      {/* Right: Save / Sync Status, ZIP Export, User */}
-      <div className="flex items-center gap-2">
-        {activeMode === "code" && (
-          <>
-            <button
-              type="button"
-              onClick={() => void saveFile()}
-              title="Save current file (Ctrl+S)"
-              className="px-2.5 py-1 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-xs text-slate-200 flex items-center gap-1.5"
-            >
-              {saveStatus === "saving" ? (
-                <Loader2 className="w-3.5 h-3.5 animate-spin text-sky-400" />
-              ) : (
-                <Save className="w-3.5 h-3.5 text-slate-400" />
-              )}
-              <span className="hidden sm:inline">
-                {saveStatus === "saving" ? "Saving..." : saveStatus === "unsaved" ? "Unsaved*" : "Saved"}
-              </span>
-            </button>
-
-            {workspaceMode === "cloud" && activeProject && (
-              <button
-                type="button"
-                onClick={() => void syncWithCloud(false)}
-                title="Push & verify optimistic sync with cloud"
-                className="p-1.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300"
-              >
-                <RefreshCw className="w-3.5 h-3.5" />
-              </button>
-            )}
-
-            <button
-              type="button"
-              onClick={() =>
-                void exportWorkspaceAsZip(activeProject?.name || localFolderName || "workspace", files)
-              }
-              title="Export Workspace as ZIP"
-              className="p-1.5 rounded-md bg-slate-800/80 hover:bg-slate-700 border border-slate-700 text-slate-300"
-            >
-              <Download className="w-3.5 h-3.5" />
-            </button>
-          </>
+          </div>
         )}
 
-        <div className="flex items-center gap-2 pl-2 border-l border-slate-800">
-          <span className="hidden lg:inline-flex items-center gap-1 text-xs text-slate-400">
-            <Cloud className="w-3.5 h-3.5 text-sky-400" />
-            {user?.name}
-          </span>
+        {/* VS Code Layout Toggles */}
+        <div className="hidden sm:flex items-center gap-0.5 ml-1 pl-1.5 border-l border-[#2b2b2b]">
           <button
             type="button"
-            onClick={() => void logout()}
-            title="Sign out"
-            className="p-1.5 rounded-md hover:bg-slate-800 text-slate-400 hover:text-rose-300 transition"
+            onClick={() => setSidebarOpen(!sidebarOpen)}
+            title="Toggle Primary Side Bar (Ctrl+B)"
+            className={`p-1 rounded hover:bg-[#2a2d2e] ${sidebarOpen ? "text-white" : "text-[#858585]"}`}
           >
-            <LogOut className="w-3.5 h-3.5" />
+            <PanelLeft className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => setBottomCollapsed(!bottomCollapsed)}
+            title="Toggle Panel (Ctrl+J)"
+            className={`p-1 rounded hover:bg-[#2a2d2e] ${!bottomCollapsed ? "text-white" : "text-[#858585]"}`}
+          >
+            <PanelBottom className="w-3.5 h-3.5" />
           </button>
         </div>
+
+        <button
+          type="button"
+          onClick={() => void logout()}
+          title={`Signed in as ${user?.name} — Click to sign out`}
+          className="p-1 rounded hover:bg-[#2a2d2e] text-[#858585] hover:text-[#f48771]"
+        >
+          <LogOut className="w-3.5 h-3.5" />
+        </button>
       </div>
     </header>
   );
+}
+
+function MenuButton({
+  label,
+  open,
+  onClick,
+  children,
+}: {
+  label: string;
+  open: boolean;
+  onClick: () => void;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={onClick}
+        className={`px-2 py-0.5 rounded-[4px] text-[12px] transition ${
+          open ? "bg-[#2a2d2e] text-white" : "text-[#cccccc] hover:bg-[#2a2d2e]"
+        }`}
+      >
+        {label}
+      </button>
+      {open && (
+        <div className="absolute left-0 top-full mt-1 w-56 py-1 rounded-[6px] bg-[#252526] border border-[#454545] shadow-2xl z-50">
+          {children}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function MenuItem({
+  label,
+  shortcut,
+  onClick,
+}: {
+  label: string;
+  shortcut?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full px-3 py-1 text-left text-[12px] text-[#cccccc] hover:bg-[#04395e] hover:text-white flex items-center justify-between"
+    >
+      <span className="truncate">{label}</span>
+      {shortcut && <span className="text-[11px] text-[#858585] ml-3 shrink-0">{shortcut}</span>}
+    </button>
+  );
+}
+
+function MenuDivider() {
+  return <div className="my-1 border-t border-[#3c3c3c]" />;
 }
