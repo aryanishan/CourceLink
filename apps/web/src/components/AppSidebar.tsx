@@ -2,6 +2,7 @@
 
 import React, { useState } from "react";
 import {
+  ArrowLeft,
   ChevronDown,
   ChevronRight,
   Code2,
@@ -29,7 +30,9 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
     logout,
     demoLogin,
     activeScreen,
+    screenHistory,
     setActiveScreen,
+    goBack,
     setCommandPaletteOpen,
   } = useIdeStore();
 
@@ -71,19 +74,32 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
       <div className="flex-1 overflow-y-auto">
         {/* Top Brand + Search */}
         <div className="p-4 border-b border-[#232834] space-y-3.5">
-          <button
-            type="button"
-            onClick={() => void handleNav("home")}
-            className="w-full flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
-          >
-            <CourceLinkLogo size={26} />
-            <div>
-              <div className="text-[15px] font-semibold text-[#f0f2f5] leading-tight">
-                CourceLink
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => void handleNav("home")}
+              className="flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
+            >
+              <CourceLinkLogo size={26} />
+              <div>
+                <div className="text-[15px] font-semibold text-[#f0f2f5] leading-tight">
+                  CourceLink
+                </div>
+                <div className="text-[11px] text-[#8b949e]">Universal IDE + SQL</div>
               </div>
-              <div className="text-[11px] text-[#8b949e]">Universal IDE + SQL</div>
-            </div>
-          </button>
+            </button>
+            {screenHistory.length > 0 && (
+              <button
+                type="button"
+                onClick={() => goBack()}
+                title="Back to previous page"
+                className="px-2 py-1 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[11px] text-[#f0f2f5] flex items-center gap-1 shrink-0"
+              >
+                <ArrowLeft className="w-3 h-3 text-[#F2B441]" />
+                Back
+              </button>
+            )}
+          </div>
 
           <button
             type="button"
