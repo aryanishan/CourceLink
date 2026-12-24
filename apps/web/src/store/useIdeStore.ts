@@ -107,6 +107,14 @@ function persistSettings(s: IdeSettings) {
   }
 }
 
+function resolveJavaExecTarget(filePath: string, content: string): string {
+  const m = /\bpublic\s+class\s+([A-Za-z_$][A-Za-z0-9_$]*)/.exec(content);
+  if (!m) return filePath;
+  const dirIdx = filePath.lastIndexOf("/");
+  const prefix = dirIdx >= 0 ? filePath.slice(0, dirIdx + 1) : "";
+  return `${prefix}${m[1]}.java`;
+}
+
 export type ActiveMode = "code" | "sql";
 export type ActiveScreen = "home" | "editor" | "sql" | "practice" | "profile";
 export type SQLEngineChoice = "pglite" | "sqlite" | "duckdb";
@@ -1483,10 +1491,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     try {
       // Always send current editor buffers so execution reflects exact code written in the editor
-      const inlineFiles = files.map((f) => ({ path: f.path, content: f.content }));
+      const execTargetPath =
+        det.language.language_id === "java"
+          ? resolveJavaExecTarget(activeFilePath, currentFile.content)
+          : activeFilePath;
+      const inlineFiles = files.map((f) =>
+        f.path === activeFilePath && execTargetPath !== activeFilePath
+          ? { path: execTargetPath, content: f.content }
+          : { path: f.path, content: f.content }
+      );
       const { job } = await api.submitExecution(
         activeProject?.id || "local",
-        activeFilePath,
+        execTargetPath,
         stdin,
         inlineFiles,
         "debug",
@@ -1751,6 +1767,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       activeEventSource = null;
     }
 
+    const execTargetPath =
+      det.language.language_id === "java"
+        ? resolveJavaExecTarget(activeFilePath, currentFile.content)
+        : activeFilePath;
+
     const runShellPreview =
       det.language.language_id === "cpp"
         ? `g++ -std=c++20 -O2 "${activeFilePath}" -o app_out.exe; .\\app_out.exe`
@@ -1759,7 +1780,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         : det.language.language_id === "python"
         ? `python -I "${activeFilePath}"`
         : det.language.language_id === "java"
-        ? `javac "${activeFilePath}"; java ${activeFilePath.replace(/\.java$/i, "")}`
+        ? `javac "${execTargetPath}"; java ${execTargetPath.split("/").pop()?.replace(/\.java$/i, "")}`
         : det.language.language_id === "go"
         ? `go run "${activeFilePath}"`
         : det.language.language_id === "typescript"
@@ -1788,10 +1809,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     try {
       // Always send current editor buffers so execution reflects exact code written in the editor
-      const inlineFiles = files.map((f) => ({ path: f.path, content: f.content }));
+      const inlineFiles = files.map((f) =>
+        f.path === activeFilePath && execTargetPath !== activeFilePath
+          ? { path: execTargetPath, content: f.content }
+          : { path: f.path, content: f.content }
+      );
       const { job } = await api.submitExecution(
         activeProject?.id || "local",
-        activeFilePath,
+        execTargetPath,
         stdin,
         inlineFiles,
         effectiveMode
