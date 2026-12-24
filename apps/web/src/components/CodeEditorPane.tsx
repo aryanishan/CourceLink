@@ -87,6 +87,11 @@ export function CodeEditorPane() {
   const editorLanguage = isSqlFile ? "sql" : detected?.language.editor_mode || "plaintext";
   const editorValue = activeFile ? activeFile.content : activeMode === "sql" ? sqlContent : "";
   const activeBreakpoints = activeFilePath ? breakpoints[activeFilePath] || [] : [];
+  const editorModelPath = activeFile
+    ? activeFile.path
+    : isSqlFile
+    ? "__sql_scratch__.sql"
+    : "__empty__";
 
   // Update breakpoint & active debug line decorations
   useEffect(() => {
@@ -526,6 +531,8 @@ export function CodeEditorPane() {
           ) : (
             <div className="absolute inset-0">
               <Editor
+                key={editorModelPath}
+                path={editorModelPath}
                 height="100%"
                 theme="universal-ide-theme"
                 language={editorLanguage}
@@ -534,6 +541,10 @@ export function CodeEditorPane() {
                 onChange={(val) => {
                   const next = val ?? "";
                   if (activeFile) {
+                    const st = useIdeStore.getState();
+                    if (st.activeFilePath !== activeFile.path) return;
+                    const stored = st.files.find((f) => f.path === activeFile.path)?.content ?? "";
+                    if (next === stored) return;
                     updateFileContent(activeFile.path, next);
                     if (isSqlFile) setSqlContent(next);
                     const pos = editorRef.current?.getPosition?.();
@@ -578,6 +589,8 @@ export function CodeEditorPane() {
             <div className="flex-1 min-h-0 relative">
               <div className="absolute inset-0">
                 <Editor
+                  key={`split-${secondSplitFile.path}`}
+                  path={`split-${secondSplitFile.path}`}
                   height="100%"
                   theme="universal-ide-theme"
                   language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
