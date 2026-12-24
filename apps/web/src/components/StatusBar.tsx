@@ -12,7 +12,12 @@ export function StatusBar() {
     activeFilePath,
     cursorPosition,
     sqlEngine,
+    statusBarVisible,
+    debugPaused,
+    debugActiveLine,
   } = useIdeStore();
+
+  if (!statusBarVisible) return null;
 
   const detected = activeFilePath
     ? detectLanguageClient(
@@ -37,19 +42,24 @@ export function StatusBar() {
       ? getExtColor(activeFilePath)
       : "#8b949e";
 
-  const workerLabel =
-    activeMode === "sql"
-      ? sqlEngine === "sqlite"
-        ? "Isolated SQLite session"
-        : "In-browser WASM engine"
-      : detected?.language.preferred_engine === "browser_worker"
-      ? "Browser Web Worker"
-      : detected?.language.preferred_engine === "browser_preview"
-      ? "Sandboxed HTML preview"
-      : "Isolated server worker";
+  const workerLabel = debugPaused
+    ? `Debugging • Paused on line ${debugActiveLine}`
+    : activeMode === "sql"
+    ? sqlEngine === "sqlite"
+      ? "Isolated SQLite session"
+      : "In-browser WASM engine"
+    : detected?.language.preferred_engine === "browser_worker"
+    ? "Browser Web Worker"
+    : detected?.language.preferred_engine === "browser_preview"
+    ? "Sandboxed HTML preview"
+    : "Isolated server worker";
 
   return (
-    <footer className="h-[26px] bg-[#181c24] border-t border-[#232834] px-3.5 text-[11px] font-mono text-[#8b949e] flex items-center justify-between select-none shrink-0">
+    <footer
+      className={`h-[26px] border-t border-[#232834] px-3.5 text-[11px] font-mono flex items-center justify-between select-none shrink-0 ${
+        debugPaused ? "bg-[#3d2b0d] text-[#F2B441]" : "bg-[#181c24] text-[#8b949e]"
+      }`}
+    >
       <div className="flex items-center gap-4">
         <span>
           Ln {cursorPosition.line}, Col {cursorPosition.column}
@@ -60,7 +70,7 @@ export function StatusBar() {
 
       <div className="flex items-center gap-4">
         <span className="hidden sm:inline">{workerLabel}</span>
-        <span className="font-semibold" style={{ color: langColor }}>
+        <span className="font-semibold" style={{ color: debugPaused ? "#F2B441" : langColor }}>
           {langDisplay}
         </span>
       </div>
