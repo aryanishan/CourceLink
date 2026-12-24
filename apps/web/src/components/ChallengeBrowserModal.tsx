@@ -5,8 +5,7 @@ import { CheckCircle2, Trophy, X } from "lucide-react";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function ChallengeBrowserModal() {
-  const { showChallengePanel, setShowChallengePanel, challenges, selectChallenge, setActiveScreen } =
-    useIdeStore();
+  const { showChallengePanel, setShowChallengePanel, challenges, selectChallenge } = useIdeStore();
   if (!showChallengePanel) return null;
 
   return (
@@ -35,10 +34,7 @@ export function ChallengeBrowserModal() {
           {challenges.map((c) => (
             <div
               key={c.id}
-              onClick={() => {
-                setActiveScreen("sql");
-                void selectChallenge(c);
-              }}
+              onClick={() => void selectChallenge(c)}
               className="p-3.5 rounded-[10px] bg-[#0a0c10] hover:bg-[#181c24] border border-[#232834] cursor-pointer transition flex items-center justify-between gap-4"
             >
               <div className="space-y-1 min-w-0">
