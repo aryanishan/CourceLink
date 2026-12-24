@@ -1,8 +1,8 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
-import { Command, Database, Play, Terminal } from "lucide-react";
-import { FileTypeIcon } from "@/components/FileTypeIcon";
+import { Bug, Command, Database, Home, Play, Terminal, User } from "lucide-react";
+import { getExtColor, getExtLabel } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function CommandPaletteModal() {
@@ -11,9 +11,9 @@ export function CommandPaletteModal() {
     setCommandPaletteOpen,
     files,
     selectFile,
-    setActiveMode,
-    setActivityView,
+    setActiveScreen,
     runActiveFile,
+    debugActiveFile,
     runSqlQuery,
     activeMode,
     setBottomCollapsed,
@@ -26,7 +26,7 @@ export function CommandPaletteModal() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "p") {
+      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "p")) {
         e.preventDefault();
         setCommandPaletteOpen(true);
       } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
@@ -48,51 +48,83 @@ export function CommandPaletteModal() {
     const fileItems = files.map((f) => ({
       id: `file:${f.path}`,
       title: f.path,
-      subtitle: `Open file (${f.detected_language})`,
-      icon: <FileTypeIcon filename={f.path} />,
+      subtitle: `Open in Editor`,
+      icon: (
+        <span
+          className="px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold text-[#171B28]"
+          style={{ backgroundColor: getExtColor(f.path) }}
+        >
+          {getExtLabel(f.path)}
+        </span>
+      ),
       action: () => {
-        setActiveMode("code");
         selectFile(f.path);
+        setActiveScreen("editor");
       },
     }));
 
     const cmdItems = [
       {
+        id: "cmd:home",
+        title: "> Go to Home",
+        subtitle: "Name a file, projects & SQL practice",
+        icon: <Home className="w-3.5 h-3.5 text-[#F2B441]" />,
+        action: () => setActiveScreen("home"),
+      },
+      {
+        id: "cmd:profile",
+        title: "> Go to Profile",
+        subtitle: "Stats, heatmap & recent activity",
+        icon: <User className="w-3.5 h-3.5 text-[#B79CFF]" />,
+        action: () => setActiveScreen("profile"),
+      },
+      {
         id: "cmd:run",
         title: activeMode === "sql" ? "> Run SQL Query" : "> Run Active File",
-        subtitle: "Execute via auto-detected runtime",
-        icon: <Play className="w-3.5 h-3.5 text-[#f2c94c]" />,
+        subtitle: "Ctrl+Enter",
+        icon: <Play className="w-3.5 h-3.5 text-[#72D690]" />,
         action: () => {
+          setActiveScreen(activeMode === "sql" ? "sql" : "editor");
           if (activeMode === "sql") void runSqlQuery();
           else void runActiveFile();
         },
       },
       {
+        id: "cmd:debug",
+        title: "> Debug Active File",
+        subtitle: "Breakpoints & local variable trace",
+        icon: <Bug className="w-3.5 h-3.5 text-[#F2B441]" />,
+        action: () => {
+          setActiveScreen("editor");
+          void debugActiveFile();
+        },
+      },
+      {
         id: "cmd:sql",
-        title: "> Switch to SQL Lab",
-        subtitle: "PostgreSQL (PGlite), SQLite, and DuckDB",
-        icon: <Database className="w-3.5 h-3.5 text-[#38bdf8]" />,
-        action: () => setActivityView("sql"),
+        title: "> Open SQL Lab",
+        subtitle: "PostgreSQL (PGlite), SQLite, DuckDB",
+        icon: <Database className="w-3.5 h-3.5 text-[#4FD1B8]" />,
+        action: () => setActiveScreen("sql"),
       },
       {
         id: "cmd:practice",
         title: "> Open SQL Practice Challenges",
-        subtitle: "Semantically graded SQL exercises",
-        icon: <Command className="w-3.5 h-3.5 text-[#f2c94c]" />,
-        action: () => setActivityView("practice"),
+        subtitle: "Semantically graded exercises",
+        icon: <Command className="w-3.5 h-3.5 text-[#F2B441]" />,
+        action: () => setActiveScreen("practice"),
       },
       {
         id: "cmd:sidebar",
-        title: `> ${sidebarOpen ? "Hide" : "Show"} Side Bar`,
+        title: `> ${sidebarOpen ? "Hide" : "Show"} Explorer`,
         subtitle: "Ctrl+B",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#94a3b8]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#9BA3C0]" />,
         action: () => setSidebarOpen(!sidebarOpen),
       },
       {
         id: "cmd:panel",
         title: `> ${bottomCollapsed ? "Show" : "Hide"} Output Panel`,
         subtitle: "Ctrl+J",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#94a3b8]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#9BA3C0]" />,
         action: () => setBottomCollapsed(!bottomCollapsed),
       },
     ];
@@ -105,13 +137,13 @@ export function CommandPaletteModal() {
   }, [
     activeMode,
     bottomCollapsed,
+    debugActiveFile,
     files,
     query,
     runActiveFile,
     runSqlQuery,
     selectFile,
-    setActiveMode,
-    setActivityView,
+    setActiveScreen,
     setBottomCollapsed,
     setSidebarOpen,
     sidebarOpen,
@@ -121,21 +153,21 @@ export function CommandPaletteModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-[52px]"
+      className="fixed inset-0 z-50 bg-black/55 flex items-start justify-center pt-[60px]"
       onClick={() => setCommandPaletteOpen(false)}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[540px] max-w-[92vw] bg-[#111620] border border-[#2a3346] rounded-xl shadow-2xl overflow-hidden"
+        className="w-[540px] max-w-[92vw] bg-[#1F2435] border border-[#343B55] rounded-[10px] overflow-hidden"
       >
-        <div className="p-2.5 border-b border-[#1e2532]">
+        <div className="p-2.5 border-b border-[#343B55]">
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Jump to file or type > command..."
-            className="w-full px-3 py-1.5 rounded-lg bg-[#0b0e14] border border-[#38bdf8]/70 text-[13px] text-white placeholder-[#64748b] focus:outline-none"
+            placeholder="Search projects, files, or type > command..."
+            className="w-full px-3 py-1.5 rounded-[6px] bg-[#171B28] border border-[#F2B441] text-[13px] text-[#E9EBF4] placeholder-[#9BA3C0] focus:outline-none"
           />
         </div>
         <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
@@ -148,13 +180,13 @@ export function CommandPaletteModal() {
                 setQuery("");
                 item.action();
               }}
-              className="w-full px-3 py-2 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[#1a2744] text-[#cbd5e1] hover:text-white transition"
+              className="w-full px-3 py-2 rounded-[6px] flex items-center justify-between gap-3 text-left hover:bg-[#272D42] text-[#E9EBF4] transition"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {item.icon}
-                <span className="text-[12px] truncate">{item.title}</span>
+                <span className="font-mono text-[12px] truncate">{item.title}</span>
               </div>
-              <span className="text-[11px] text-[#64748b] shrink-0">{item.subtitle}</span>
+              <span className="text-[11px] text-[#9BA3C0] shrink-0">{item.subtitle}</span>
             </button>
           ))}
         </div>
