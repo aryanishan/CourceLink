@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "universal_ide — Universal IDE + SQL Practice Platform",
+  title: "CourceLink — Universal IDE + SQL Practice Platform",
   description:
     "Name a file and start coding. The extension picks the language and runtime. Nothing to install.",
 };
