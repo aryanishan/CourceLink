@@ -217,6 +217,7 @@ interface IdeState {
   closeTerminalSession: (id: string) => void;
   clearActiveTerminal: () => void;
   appendToActiveTerminal: (text: string, kind?: TerminalEntry["kind"]) => void;
+  sendLiveStdin: (line: string, eof?: boolean) => Promise<void>;
   runSelectedCode: (selectedText: string) => Promise<void>;
   loadProfileStats: () => Promise<void>;
   updateProfileName: (name: string) => Promise<void>;
@@ -700,6 +701,23 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       };
     });
   },
+  sendLiveStdin: async (line, eof = false) => {
+    const jobId = get().activeJobId;
+    if (!jobId) return;
+    if (line !== "") {
+      get().appendToActiveTerminal(line, "input");
+    } else if (eof) {
+      get().appendToActiveTerminal("^D (EOF)", "info");
+    }
+    try {
+      await api.sendExecutionStdin(jobId, eof ? "" : `${line}\n`, eof);
+    } catch (e) {
+      get().appendToActiveTerminal(
+        e instanceof Error ? e.message : "Failed to send input to process",
+        "error"
+      );
+    }
+  },
   runTerminalCommand: async (rawCmd) => {
     const cmd = rawCmd.trim();
     if (!cmd) return;
@@ -770,33 +788,101 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return;
     }
 
-    // Execute real shell command on the backend workspace
+    // Pure directory navigation (cd) uses fast cwd update
+    if (op === "cd" || op === "cd..") {
+      try {
+        const { result } = await api.execTerminal(
+          activeProject?.id || "default",
+          sess.shell,
+          sess.cwdRel,
+          cmd,
+          files.map((f) => ({ path: f.path, content: f.content }))
+        );
+        if (result.stdout) appendToActiveTerminal(result.stdout.replace(/\r?\n$/, ""), "output");
+        if (result.stderr) appendToActiveTerminal(result.stderr.replace(/\r?\n$/, ""), "error");
+        set((s) => ({
+          terminalSessions: s.terminalSessions.map((t) =>
+            t.id === sess.id ? { ...t, cwdRel: result.cwd_rel } : t
+          ),
+        }));
+      } catch (e) {
+        appendToActiveTerminal(e instanceof Error ? e.message : "cd failed", "error");
+      }
+      return;
+    }
+
+    // Stream shell execution live so interactive stdin/prompts work like VS Code Terminal
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+
     set((s) => ({
+      isRunningCode: true,
+      execStatus: "running",
       terminalSessions: s.terminalSessions.map((t) =>
         t.id === sess.id ? { ...t, isBusy: true } : t
       ),
     }));
+
     try {
-      const { result } = await api.execTerminal(
+      const { job } = await api.startTerminalJob(
         activeProject?.id || "default",
         sess.shell,
         sess.cwdRel,
         cmd,
         files.map((f) => ({ path: f.path, content: f.content }))
       );
-      if (result.stdout) appendToActiveTerminal(result.stdout.replace(/\r?\n$/, ""), "output");
-      if (result.stderr) appendToActiveTerminal(result.stderr.replace(/\r?\n$/, ""), "error");
-      set((s) => ({
-        terminalSessions: s.terminalSessions.map((t) =>
-          t.id === sess.id ? { ...t, cwdRel: result.cwd_rel, isBusy: false } : t
-        ),
-      }));
+      set({ activeJobId: job.id });
+
+      const es = new EventSource(api.streamExecutionUrl(job.id));
+      activeEventSource = es;
+
+      es.onmessage = (msg) => {
+        try {
+          const ev = JSON.parse(msg.data) as { type: string; payload: string; status?: string };
+          if (ev.type === "stdout") {
+            appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "output");
+            set((s) => ({ stdout: s.stdout + ev.payload }));
+          } else if (ev.type === "stderr") {
+            appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "error");
+            set((s) => ({ stderr: s.stderr + ev.payload }));
+          } else if (ev.type === "done") {
+            set((s) => ({
+              isRunningCode: false,
+              activeJobId: null,
+              execStatus: ev.payload,
+              terminalSessions: s.terminalSessions.map((t) =>
+                t.id === sess.id ? { ...t, isBusy: false } : t
+              ),
+            }));
+            es.close();
+            activeEventSource = null;
+          }
+        } catch {
+          // ignore
+        }
+      };
+
+      es.onerror = () => {
+        es.close();
+        activeEventSource = null;
+        set((s) => ({
+          isRunningCode: false,
+          activeJobId: null,
+          terminalSessions: s.terminalSessions.map((t) =>
+            t.id === sess.id ? { ...t, isBusy: false } : t
+          ),
+        }));
+      };
     } catch (e) {
       appendToActiveTerminal(
         e instanceof Error ? e.message : "Failed to run terminal command.",
         "error"
       );
       set((s) => ({
+        isRunningCode: false,
+        activeJobId: null,
         terminalSessions: s.terminalSessions.map((t) =>
           t.id === sess.id ? { ...t, isBusy: false } : t
         ),
@@ -1091,7 +1177,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       }
 
       if (activeProject) {
-        const res = await api.putFile(activeProject.id, file.path, file.content, file.version);
+        let res;
+        try {
+          res = await api.putFile(activeProject.id, file.path, file.content, file.version);
+        } catch (firstErr) {
+          const fe = firstErr as { status?: number };
+          if (fe.status === 409) {
+            res = await api.putFile(activeProject.id, file.path, file.content, 0);
+          } else {
+            throw firstErr;
+          }
+        }
         set((s) => ({
           files: s.files.map((f) =>
             f.path === path
