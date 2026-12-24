@@ -14,6 +14,8 @@ import {
 import {
   type LocalFolderHandleState,
   pickAndReadLocalFolder,
+  readFilesFromDirectoryInput,
+  safeUuid,
   saveRecoverySnapshot,
   sha256Hex,
   writeLocalFile,
@@ -129,6 +131,7 @@ interface IdeState {
   loadProject: (projectId: string) => Promise<void>;
   createProject: (name: string, description: string, template: string) => Promise<void>;
   openLocalFolder: () => Promise<void>;
+  openLocalFolderFromInput: (fileList: FileList) => Promise<void>;
   importFilesToProject: (name: string, entries: { path: string; content: string }[]) => Promise<void>;
   selectFile: (path: string) => void;
   closeTab: (path: string) => void;
@@ -395,6 +398,22 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     });
   },
 
+  openLocalFolderFromInput: async (fileList) => {
+    const { folderName, files } = await readFilesFromDirectoryInput(fileList);
+    const firstPath = files[0]?.path ?? null;
+    set({
+      workspaceMode: "local",
+      localFolderName: folderName,
+      localHandles: null,
+      files,
+      openTabs: firstPath ? [firstPath] : [],
+      activeFilePath: firstPath,
+      saveStatus: "saved",
+      syncConflicts: [],
+    });
+    void saveRecoverySnapshot(folderName, files);
+  },
+
   importFilesToProject: async (name, entries) => {
     const res = await api.importFiles(name, entries);
     const projectsRes = await api.listProjects();
@@ -498,8 +517,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set({ saveStatus: "saving" });
     try {
       const { workspaceMode, localHandles, activeProject } = get();
-      if (workspaceMode === "local" && localHandles) {
-        await writeLocalFile(localHandles, file.path, file.content);
+      if (workspaceMode === "local") {
+        if (localHandles) {
+          await writeLocalFile(localHandles, file.path, file.content);
+        } else {
+          await saveRecoverySnapshot(get().localFolderName || "local", get().files);
+        }
         const h = await sha256Hex(file.content);
         set((s) => ({
           files: s.files.map((f) =>
@@ -903,7 +926,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         isRunningSql: false,
         bottomTabSql: "messages",
         sqlResult: {
-          query_id: crypto.randomUUID(),
+          query_id: safeUuid(),
           session_id: "",
           status: "error",
           columns: [],
@@ -946,7 +969,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     if (!sqlContent.trim()) return;
     set((s) => ({
       savedQueries: [
-        { id: crypto.randomUUID(), name: name || "Untitled Query", engine: sqlEngine, sql: sqlContent },
+        { id: safeUuid(), name: name || "Untitled Query", engine: sqlEngine, sql: sqlContent },
         ...s.savedQueries,
       ],
     }));
@@ -994,7 +1017,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         isRunningSql: false,
         bottomTabSql: "messages",
         sqlResult: {
-          query_id: crypto.randomUUID(),
+          query_id: safeUuid(),
           session_id: "",
           status: "error",
           columns: [],
