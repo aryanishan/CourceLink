@@ -26,15 +26,46 @@ export function CommandPaletteModal() {
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
-      if ((e.ctrlKey || e.metaKey) && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "p")) {
+      const mod = e.ctrlKey || e.metaKey;
+      if (mod && (e.key.toLowerCase() === "k" || e.key.toLowerCase() === "p")) {
         e.preventDefault();
         setCommandPaletteOpen(true);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "b") {
+      } else if (mod && e.key.toLowerCase() === "b") {
         e.preventDefault();
         setSidebarOpen(!useIdeStore.getState().sidebarOpen);
-      } else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "j") {
+      } else if (mod && e.key.toLowerCase() === "j") {
         e.preventDefault();
         setBottomCollapsed(!useIdeStore.getState().bottomCollapsed);
+      } else if (e.altKey && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        useIdeStore.getState().setWordWrap(!useIdeStore.getState().wordWrap);
+      } else if (mod && e.key === "`") {
+        e.preventDefault();
+        useIdeStore.getState().setBottomTabCode("terminal");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
+        e.preventDefault();
+        useIdeStore.getState().setActivityView("explorer");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "f") {
+        e.preventDefault();
+        useIdeStore.getState().setActivityView("search");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "g") {
+        e.preventDefault();
+        useIdeStore.getState().setActivityView("scm");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "d") {
+        e.preventDefault();
+        useIdeStore.getState().setActivityView("debug");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "x") {
+        e.preventDefault();
+        useIdeStore.getState().setActivityView("settings");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "m") {
+        e.preventDefault();
+        useIdeStore.getState().setBottomTabCode("errors");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "u") {
+        e.preventDefault();
+        useIdeStore.getState().setBottomTabCode("output");
+      } else if (mod && e.shiftKey && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        useIdeStore.getState().setBottomTabCode("debug");
       } else if (e.key === "Escape" && commandPaletteOpen) {
         setCommandPaletteOpen(false);
       }
