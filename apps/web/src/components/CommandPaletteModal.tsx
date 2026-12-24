@@ -39,7 +39,7 @@ export function CommandPaletteModal() {
       } else if (e.altKey && e.key.toLowerCase() === "z") {
         e.preventDefault();
         useIdeStore.getState().setWordWrap(!useIdeStore.getState().wordWrap);
-      } else if (mod && e.key === "`") {
+      } else if (mod && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
         useIdeStore.getState().setBottomTabCode("terminal");
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
