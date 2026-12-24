@@ -34,9 +34,9 @@ export default function CourceLinkPage() {
 
   if (authLoading && !user && activeScreen !== "home") {
     return (
-      <div className="h-screen w-screen bg-[#171B28] flex flex-col items-center justify-center gap-3 text-[#E9EBF4]">
+      <div className="h-screen w-screen bg-[#0a0c10] flex flex-col items-center justify-center gap-3 text-[#f0f2f5]">
         <Loader2 className="w-7 h-7 animate-spin text-[#F2B441]" />
-        <p className="text-[13px] text-[#9BA3C0]">Loading CourceLink...</p>
+        <p className="text-[13px] text-[#8b949e]">Loading CourceLink...</p>
       </div>
     );
   }
@@ -53,7 +53,7 @@ export default function CourceLinkPage() {
       {activeScreen === "profile" && <ProfileScreen onOpenAuthModal={openAuth} />}
 
       {(activeScreen === "editor" || activeScreen === "sql" || activeScreen === "practice") && (
-        <div className="h-screen w-screen flex flex-col bg-[#171B28] overflow-hidden">
+        <div className="h-screen w-screen flex flex-col bg-[#0a0c10] overflow-hidden">
           <TopBar onOpenNewProject={() => setNewProjectOpen(true)} />
 
           <div className="flex-1 flex min-h-0 overflow-hidden">
