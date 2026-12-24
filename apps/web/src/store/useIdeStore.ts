@@ -344,7 +344,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       entries: [
         {
           id: "term-1-init",
-          text: "PS CourceLink> Terminal ready (PowerShell). Type 'cmd' for Command Prompt, or any command (e.g. python, g++, node, dir).",
+          text: "PS CourceLink> Terminal ready (PowerShell). Type 'cmd' for Command Prompt, or any command (e.g. python, g++, node, dir).\n",
           kind: "info",
         },
       ],
@@ -626,8 +626,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           id: `${id}-init`,
           text:
             shell === "cmd"
-              ? "Microsoft Windows [Command Prompt] — scoped to CourceLink workspace."
-              : "Windows PowerShell — scoped to CourceLink workspace.",
+              ? "Microsoft Windows [Command Prompt] — scoped to CourceLink workspace.\n"
+              : "Windows PowerShell — scoped to CourceLink workspace.\n",
           kind: "info",
         },
       ],
@@ -687,13 +687,19 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
   appendToActiveTerminal: (text, kind = "output") => {
     if (!text) return;
-    const entry: TerminalEntry = { id: safeUuid(), text, kind };
+    const norm = text.replace(/\r\n/g, "\n");
     set((s) => {
-      const updated = s.terminalSessions.map((t) =>
-        t.id === s.activeTerminalId
-          ? { ...t, entries: [...t.entries, entry].slice(-300) }
-          : t
-      );
+      const updated = s.terminalSessions.map((t) => {
+        if (t.id !== s.activeTerminalId) return t;
+        const entries = [...t.entries];
+        const last = entries[entries.length - 1];
+        if (last && last.kind === kind && entries.length > 0) {
+          entries[entries.length - 1] = { ...last, text: last.text + norm };
+        } else {
+          entries.push({ id: safeUuid(), text: norm, kind });
+        }
+        return { ...t, entries: entries.slice(-400) };
+      });
       const active = updated.find((t) => t.id === s.activeTerminalId);
       return {
         terminalSessions: updated,
@@ -704,16 +710,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   sendLiveStdin: async (line, eof = false) => {
     const jobId = get().activeJobId;
     if (!jobId) return;
-    if (line !== "") {
-      get().appendToActiveTerminal(line, "input");
-    } else if (eof) {
-      get().appendToActiveTerminal("^D (EOF)", "info");
+    if (!eof) {
+      get().appendToActiveTerminal(`${line}\n`, "input");
+    } else {
+      get().appendToActiveTerminal("^D\n", "info");
     }
     try {
       await api.sendExecutionStdin(jobId, eof ? "" : `${line}\n`, eof);
     } catch (e) {
       get().appendToActiveTerminal(
-        e instanceof Error ? e.message : "Failed to send input to process",
+        `${e instanceof Error ? e.message : "Failed to send input to process"}\n`,
         "error"
       );
     }
@@ -733,14 +739,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     const sess = terminalSessions.find((t) => t.id === activeTerminalId) || terminalSessions[0];
     if (!sess) return;
 
-    const projLabel = activeProject?.name || localFolderName || "workspace";
+    const projLabel = activeProject?.name || localFolderName || "Workspace";
     const locSuffix = sess.cwdRel ? `\\${sess.cwdRel.replace(/\//g, "\\")}` : "";
     const promptPrefix =
       sess.shell === "cmd"
         ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
         : `PS CourceLink\\${projLabel}${locSuffix}>`;
 
-    appendToActiveTerminal(`${promptPrefix} ${cmd}`, "input");
+    appendToActiveTerminal(`${promptPrefix} ${cmd}\n`, "input");
 
     // Save in command history
     set((s) => ({
@@ -766,7 +772,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           t.id === sess.id ? { ...t, shell: "cmd", name: "cmd" } : t
         ),
       }));
-      appendToActiveTerminal("Switched shell to Command Prompt (cmd).", "info");
+      appendToActiveTerminal("Switched shell to Command Prompt (cmd).\n", "info");
       return;
     }
     if ((op === "powershell" || op === "pwsh") && parts.length === 1) {
@@ -775,7 +781,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           t.id === sess.id ? { ...t, shell: "powershell", name: "powershell" } : t
         ),
       }));
-      appendToActiveTerminal("Switched shell to Windows PowerShell.", "info");
+      appendToActiveTerminal("Switched shell to Windows PowerShell.\n", "info");
       return;
     }
     if (op === "run" || op === "run-code" || op === "debug") {
@@ -798,15 +804,15 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           cmd,
           files.map((f) => ({ path: f.path, content: f.content }))
         );
-        if (result.stdout) appendToActiveTerminal(result.stdout.replace(/\r?\n$/, ""), "output");
-        if (result.stderr) appendToActiveTerminal(result.stderr.replace(/\r?\n$/, ""), "error");
+        if (result.stdout) appendToActiveTerminal(result.stdout, "output");
+        if (result.stderr) appendToActiveTerminal(result.stderr, "error");
         set((s) => ({
           terminalSessions: s.terminalSessions.map((t) =>
             t.id === sess.id ? { ...t, cwdRel: result.cwd_rel } : t
           ),
         }));
       } catch (e) {
-        appendToActiveTerminal(e instanceof Error ? e.message : "cd failed", "error");
+        appendToActiveTerminal(`${e instanceof Error ? e.message : "cd failed"}\n`, "error");
       }
       return;
     }
@@ -842,12 +848,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         try {
           const ev = JSON.parse(msg.data) as { type: string; payload: string; status?: string };
           if (ev.type === "stdout") {
-            appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "output");
+            appendToActiveTerminal(ev.payload, "output");
             set((s) => ({ stdout: s.stdout + ev.payload }));
           } else if (ev.type === "stderr") {
-            appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "error");
+            appendToActiveTerminal(ev.payload, "error");
             set((s) => ({ stderr: s.stderr + ev.payload }));
           } else if (ev.type === "done") {
+            const curSess = get().terminalSessions.find((t) => t.id === sess.id);
+            const lastEntry = curSess?.entries[curSess.entries.length - 1];
+            if (lastEntry && !lastEntry.text.endsWith("\n")) {
+              appendToActiveTerminal("\n", "output");
+            }
             set((s) => ({
               isRunningCode: false,
               activeJobId: null,
@@ -877,7 +888,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       };
     } catch (e) {
       appendToActiveTerminal(
-        e instanceof Error ? e.message : "Failed to run terminal command.",
+        `${e instanceof Error ? e.message : "Failed to run terminal command."}\n`,
         "error"
       );
       set((s) => ({
@@ -1601,7 +1612,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     // Browser-native Web Worker execution for JS when preferred
     if (det.language.preferred_engine === "browser_worker" && det.language.language_id === "javascript") {
-      get().appendToActiveTerminal(`PS ${activeProject?.name || "workspace"}> node "${activeFilePath}"`, "input");
+      get().appendToActiveTerminal(`PS ${activeProject?.name || "Workspace"}> node "${activeFilePath}"\n`, "input");
       set({
         isRunningCode: true,
         isDebugging: false,
@@ -1617,12 +1628,15 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         bottomCollapsed: false,
       });
       const res = await runJavaScriptInWorker(currentFile.content);
-      if (res.stdout) get().appendToActiveTerminal(res.stdout.replace(/\r?\n$/, ""), "output");
-      if (res.stderr) get().appendToActiveTerminal(res.stderr.replace(/\r?\n$/, ""), "error");
+      if (res.stdout) get().appendToActiveTerminal(res.stdout, "output");
+      if (res.stderr) get().appendToActiveTerminal(res.stderr, "error");
+      if ((res.stdout && !res.stdout.endsWith("\n")) || (res.stderr && !res.stderr.endsWith("\n"))) {
+        get().appendToActiveTerminal("\n", "output");
+      }
       get().appendToActiveTerminal(
         res.status === "completed"
-          ? `[Done] exited with code=0 in ${(res.durationMs / 1000).toFixed(2)}s`
-          : `[Failed] ${res.status}`,
+          ? `[Done] exited with code=0 in ${(res.durationMs / 1000).toFixed(2)}s\n`
+          : `[Failed] ${res.status}\n`,
         "info"
       );
       set({
@@ -1660,7 +1674,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         ? `node "${activeFilePath}"`
         : `run "${activeFilePath}"`;
 
-    get().appendToActiveTerminal(`PS ${activeProject?.name || "workspace"}> ${runShellPreview}`, "input");
+    get().appendToActiveTerminal(`PS ${activeProject?.name || "Workspace"}> ${runShellPreview}\n`, "input");
 
     set({
       isRunningCode: true,
@@ -1700,18 +1714,23 @@ export const useIdeStore = create<IdeState>((set, get) => ({
             set({ execStatus: ev.status || "running" });
           } else if (ev.type === "stdout") {
             set((s) => ({ stdout: s.stdout + ev.payload }));
-            get().appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "output");
+            get().appendToActiveTerminal(ev.payload, "output");
           } else if (ev.type === "stderr") {
             set((s) => ({ stderr: s.stderr + ev.payload }));
-            get().appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "error");
+            get().appendToActiveTerminal(ev.payload, "error");
           } else if (ev.type === "done") {
             const msMatch = /(\d+)ms/.exec(ev.payload);
             const sec = msMatch ? (Number(msMatch[1]) / 1000).toFixed(2) : null;
             const ok = ev.status === "completed" || ev.payload.includes("completed");
+            const activeSess = get().terminalSessions.find((t) => t.id === get().activeTerminalId);
+            const lastSeg = activeSess?.entries[activeSess.entries.length - 1];
+            if (lastSeg && !lastSeg.text.endsWith("\n")) {
+              get().appendToActiveTerminal("\n", "output");
+            }
             get().appendToActiveTerminal(
               ok
-                ? `[Done] exited with code=0 in ${sec ?? "0.00"}s`
-                : `[Failed] ${ev.payload}`,
+                ? `[Done] exited with code=0 in ${sec ?? "0.00"}s\n`
+                : `[Failed] ${ev.payload}\n`,
               "info"
             );
             set({
@@ -1737,7 +1756,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       };
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to submit execution job";
-      get().appendToActiveTerminal(msg, "error");
+      get().appendToActiveTerminal(`${msg}\n`, "error");
       set({
         isRunningCode: false,
         execStatus: "failed",
