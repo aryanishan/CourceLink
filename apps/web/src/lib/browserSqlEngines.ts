@@ -1,4 +1,5 @@
 import type { SQLQueryResult, SQLTableColumn, SQLTableSchema } from "@/types/ide";
+import { safeUuid } from "@/lib/workspaceProvider";
 
 // Browser-local SQL engines:
 // 1. PGlite (PostgreSQL 17 WASM) - Primary PostgreSQL practice engine in browser (Section 6.1 & 22)
@@ -89,7 +90,7 @@ export class PGliteBrowserEngine implements BrowserSQLEngine {
   async execute(sql: string): Promise<SQLQueryResult> {
     if (!this.db) await this.init();
     const started = performance.now();
-    const queryId = crypto.randomUUID();
+    const queryId = safeUuid();
     const stmts = splitSql(sql);
     if (stmts.length === 0) {
       return {
@@ -306,7 +307,7 @@ export class DuckDBBrowserEngine implements BrowserSQLEngine {
   async execute(sql: string): Promise<SQLQueryResult> {
     if (!this.conn) await this.init();
     const started = performance.now();
-    const queryId = crypto.randomUUID();
+    const queryId = safeUuid();
     const stmts = splitSql(sql);
     try {
       let lastCols: string[] = [];
