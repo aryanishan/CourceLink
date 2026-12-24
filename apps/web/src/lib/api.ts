@@ -142,7 +142,7 @@ export const api = {
     targetPath: string,
     stdin: string,
     inlineFiles?: { path: string; content: string }[],
-    mode: "run" | "debug" = "run",
+    mode: "run" | "run_code" | "run_extension" | "debug" = "run",
     breakpoints: number[] = []
   ) =>
     apiFetch<{ job: ExecutionJob }>("/v1/executions", {
