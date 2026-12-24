@@ -2,9 +2,9 @@ import type { Metadata } from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "Universal IDE + SQL Lab | CourceLink",
+  title: "universal_ide — Universal IDE + SQL Practice Platform",
   description:
-    "One IDE. Every programming language. Local or cloud storage. Zero environment setup.",
+    "Name a file and start coding. The extension picks the language and runtime. Nothing to install.",
 };
 
 export default function RootLayout({
@@ -16,7 +16,7 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className="antialiased bg-[#0b0e14] text-[#e2e8f0] h-screen w-screen overflow-hidden"
+        className="antialiased bg-[#171B28] text-[#E9EBF4] text-[14px] h-screen w-screen overflow-hidden"
       >
         {children}
       </body>
