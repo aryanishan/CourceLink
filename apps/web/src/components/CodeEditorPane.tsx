@@ -118,11 +118,11 @@ export function CodeEditorPane() {
       inherit: true,
       rules: [],
       colors: {
-        "editor.background": "#171B28",
-        "editorGutter.background": "#171B28",
+        "editor.background": "#0a0c10",
+        "editorGutter.background": "#0a0c10",
         "editorLineNumber.foreground": "#596385",
-        "editorLineNumber.activeForeground": "#E9EBF4",
-        "editor.lineHighlightBackground": "#1F2435",
+        "editorLineNumber.activeForeground": "#f0f2f5",
+        "editor.lineHighlightBackground": "#11141a",
         "editorCursor.foreground": "#F2B441",
       },
     });
@@ -174,7 +174,7 @@ export function CodeEditorPane() {
   };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#171B28]">
+    <div className="flex-1 flex flex-col min-w-0 bg-[#0a0c10]">
       <style>{`
         .courcelink-bp-dot {
           background: #FF7A8A;
@@ -188,7 +188,7 @@ export function CodeEditorPane() {
 
       {/* 40px Tab Bar */}
       {activeMode === "code" ? (
-        <div className="h-[40px] bg-[#1F2435] border-b border-[#343B55] flex items-center overflow-x-auto select-none shrink-0">
+        <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center overflow-x-auto select-none shrink-0">
           {openTabs.map((tabPath) => {
             const f = files.find((x) => x.path === tabPath);
             const active = tabPath === activeFilePath;
@@ -197,10 +197,10 @@ export function CodeEditorPane() {
               <div
                 key={tabPath}
                 onClick={() => selectFile(tabPath)}
-                className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#343B55] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
+                className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
                   active
-                    ? "bg-[#171B28] text-[#E9EBF4]"
-                    : "bg-[#1F2435] text-[#9BA3C0] hover:text-[#E9EBF4]"
+                    ? "bg-[#0a0c10] text-[#f0f2f5]"
+                    : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
                 }`}
               >
                 {active && <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#F2B441]" />}
@@ -215,7 +215,7 @@ export function CodeEditorPane() {
                     e.stopPropagation();
                     closeTab(tabPath);
                   }}
-                  className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#272D42] text-[#9BA3C0] hover:text-[#E9EBF4]"
+                  className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
                   title="Close tab"
                 >
                   {f?.dirty ? (
@@ -242,7 +242,7 @@ export function CodeEditorPane() {
                   if (!newTabFilename.trim()) setAddingTabFile(false);
                 }}
                 placeholder="name.ext"
-                className="w-28 px-2 py-1 rounded-[6px] bg-[#171B28] border border-[#F2B441] font-mono text-[12px] text-[#E9EBF4] focus:outline-none"
+                className="w-28 px-2 py-1 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
               />
             </form>
           ) : (
@@ -250,15 +250,15 @@ export function CodeEditorPane() {
               type="button"
               onClick={() => setAddingTabFile(true)}
               title="New file by extension"
-              className="mx-1.5 p-1 rounded-[6px] hover:bg-[#272D42] text-[#9BA3C0] hover:text-[#E9EBF4]"
+              className="mx-1.5 p-1 rounded-[6px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
             >
               <Plus className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       ) : (
-        <div className="h-[40px] bg-[#1F2435] border-b border-[#343B55] px-3 flex items-center justify-between select-none shrink-0">
-          <div className="h-full px-3.5 bg-[#171B28] border-r border-[#343B55] flex items-center gap-2 font-mono text-[13px] text-[#E9EBF4] relative">
+        <div className="h-[40px] bg-[#11141a] border-b border-[#232834] px-3 flex items-center justify-between select-none shrink-0">
+          <div className="h-full px-3.5 bg-[#0a0c10] border-r border-[#232834] flex items-center gap-2 font-mono text-[13px] text-[#f0f2f5] relative">
             <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#F2B441]" />
             <span className="w-[7px] h-[7px] rounded-[2px] bg-[#4FD1B8]" />
             <span>{activeChallenge ? `${activeChallenge.id}.sql` : "query.sql"}</span>
@@ -281,11 +281,11 @@ export function CodeEditorPane() {
                   value={queryName}
                   onChange={(e) => setQueryName(e.target.value)}
                   placeholder="Query name..."
-                  className="px-2 py-0.5 rounded-[6px] bg-[#171B28] border border-[#F2B441] text-[12px] text-[#E9EBF4] focus:outline-none"
+                  className="px-2 py-0.5 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] text-[12px] text-[#f0f2f5] focus:outline-none"
                 />
                 <button
                   type="submit"
-                  className="px-2.5 py-0.5 rounded-[6px] bg-[#F2B441] text-[#171B28] text-[11px] font-semibold"
+                  className="px-2.5 py-0.5 rounded-[6px] bg-[#F2B441] text-[#0a0c10] text-[11px] font-semibold"
                 >
                   Save
                 </button>
@@ -294,7 +294,7 @@ export function CodeEditorPane() {
               <button
                 type="button"
                 onClick={() => setSavingQueryName(true)}
-                className="px-2.5 py-1 rounded-[6px] hover:bg-[#272D42] text-[12px] text-[#9BA3C0] hover:text-[#E9EBF4] flex items-center gap-1"
+                className="px-2.5 py-1 rounded-[6px] hover:bg-[#181c24] text-[12px] text-[#8b949e] hover:text-[#f0f2f5] flex items-center gap-1"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" /> Save Query
               </button>
@@ -305,24 +305,24 @@ export function CodeEditorPane() {
 
       {/* Active SQL Challenge Banner */}
       {activeMode === "sql" && activeChallenge && (
-        <div className="bg-[#1F2435] border-b border-[#343B55] px-4 py-2.5 space-y-1.5 shrink-0">
+        <div className="bg-[#11141a] border-b border-[#232834] px-4 py-2.5 space-y-1.5 shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-[4px] bg-[#272D42] text-[#F2B441] text-[10px] font-semibold uppercase">
+                <span className="px-2 py-0.5 rounded-[4px] bg-[#181c24] text-[#F2B441] text-[10px] font-semibold uppercase">
                   {activeChallenge.difficulty}
                 </span>
-                <span className="text-[11px] text-[#9BA3C0]">{activeChallenge.topic}</span>
-                <h3 className="text-[13px] font-semibold text-[#E9EBF4]">{activeChallenge.title}</h3>
+                <span className="text-[11px] text-[#8b949e]">{activeChallenge.topic}</span>
+                <h3 className="text-[13px] font-semibold text-[#f0f2f5]">{activeChallenge.title}</h3>
               </div>
-              <p className="text-[12px] text-[#9BA3C0] leading-relaxed">
+              <p className="text-[12px] text-[#8b949e] leading-relaxed">
                 {activeChallenge.prompt_markdown}
               </p>
             </div>
             <button
               type="button"
               onClick={() => void selectChallenge(null)}
-              className="p-1 rounded hover:bg-[#272D42] text-[#9BA3C0] hover:text-[#E9EBF4]"
+              className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
               title="Exit challenge mode"
             >
               <X className="w-4 h-4" />
@@ -346,7 +346,7 @@ export function CodeEditorPane() {
                   : "Hide Hints"}
               </button>
               {showHintIdx > 0 && (
-                <span className="text-[11px] text-[#E9EBF4] flex items-center gap-1">
+                <span className="text-[11px] text-[#f0f2f5] flex items-center gap-1">
                   <HelpCircle className="w-3 h-3 text-[#F2B441] shrink-0" />
                   {activeChallenge.hints[showHintIdx - 1]}
                 </span>
@@ -359,8 +359,8 @@ export function CodeEditorPane() {
       {/* Monaco Editor */}
       <div className="flex-1 min-h-0 relative">
         {activeMode === "code" && !activeFile ? (
-          <div className="h-full flex flex-col items-center justify-center text-[#9BA3C0] select-none space-y-2 p-6 text-center">
-            <p className="text-[14px] font-medium text-[#E9EBF4]">No file open</p>
+          <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
+            <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
             <p className="text-[12px] max-w-sm">
               Select a file from Explorer or click <strong>+</strong> to create a file by extension ({getExtLabel(".py")}, .cpp, .java, .sql).
             </p>
