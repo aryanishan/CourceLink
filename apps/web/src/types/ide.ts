@@ -103,6 +103,13 @@ export interface SQLTableSchema {
   indexes: string[];
 }
 
+export interface SQLResultSet {
+  columns: string[];
+  column_types: string[];
+  rows: (string | number | boolean | null)[][];
+  row_count: number;
+}
+
 export interface SQLQueryResult {
   query_id: string;
   session_id: string;
@@ -114,6 +121,7 @@ export interface SQLQueryResult {
   affected_rows: number;
   duration_ms: number;
   messages: string[];
+  result_sets?: SQLResultSet[];
   error?: string;
   truncated?: boolean;
 }
