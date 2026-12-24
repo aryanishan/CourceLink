@@ -23,7 +23,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
-import { formatSqlResultSetsAsAscii } from "@/lib/browserSqlEngines";
+import { formatSqlResultSetsAsAscii } from "@/lib/sqlFormat";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function BottomPanel() {
