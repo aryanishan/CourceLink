@@ -4,6 +4,7 @@ import type {
   DetectionResult,
   ExecutionJob,
   LanguageSpec,
+  ProfileStats,
   Project,
   SQLChallenge,
   SQLEngineInfo,
@@ -84,6 +85,12 @@ export const api = {
     }),
   logout: () => apiFetch<{ status: string }>("/v1/auth/logout", { method: "POST" }),
   me: () => apiFetch<{ user: User }>("/v1/me"),
+  updateMe: (name: string) =>
+    apiFetch<{ user: User }>("/v1/me", {
+      method: "PATCH",
+      body: JSON.stringify({ name }),
+    }),
+  getMyStats: () => apiFetch<{ stats: ProfileStats }>("/v1/me/stats"),
 
   // Registry & Metadata
   listLanguages: () => apiFetch<{ registry_version: string; languages: LanguageSpec[] }>("/v1/languages"),
@@ -115,6 +122,14 @@ export const api = {
     apiFetch<{ status: string }>(`/v1/projects/${projectId}/files/${encodeURI(path)}`, {
       method: "DELETE",
     }),
+  renameFile: (projectId: string, oldPath: string, newPath: string) =>
+    apiFetch<{ file: WorkspaceFile; detection: DetectionResult }>(
+      `/v1/projects/${projectId}/files/rename`,
+      {
+        method: "POST",
+        body: JSON.stringify({ old_path: oldPath, new_path: newPath }),
+      }
+    ),
   importFiles: (name: string, files: { path: string; content: string }[], projectId?: string) =>
     apiFetch<{ project_id: string; imported_count: number; files: WorkspaceFile[] }>("/v1/files/import", {
       method: "POST",
@@ -126,7 +141,9 @@ export const api = {
     projectId: string,
     targetPath: string,
     stdin: string,
-    inlineFiles?: { path: string; content: string }[]
+    inlineFiles?: { path: string; content: string }[],
+    mode: "run" | "debug" = "run",
+    breakpoints: number[] = []
   ) =>
     apiFetch<{ job: ExecutionJob }>("/v1/executions", {
       method: "POST",
@@ -134,6 +151,8 @@ export const api = {
         project_id: projectId,
         target_path: targetPath,
         stdin,
+        mode,
+        breakpoints,
         files: inlineFiles,
       }),
     }),
