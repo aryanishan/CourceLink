@@ -76,7 +76,7 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
   const projectTitle =
     workspaceMode === "local" && localFolderName
       ? localFolderName
-      : activeProject?.name || "student-grades";
+      : activeProject?.name || "Workspace";
   const runExtLabel = getRunExtensionLabel(activeFilePath);
   const isBusy = isRunningCode || isRunningSql || isDebugging || debugPaused;
 
