@@ -16,7 +16,7 @@ export default function RootLayout({
     <html lang="en" className="dark" suppressHydrationWarning>
       <body
         suppressHydrationWarning
-        className="antialiased bg-[#171B28] text-[#E9EBF4] text-[14px] h-screen w-screen overflow-hidden"
+        className="antialiased bg-[#0a0c10] text-[#f0f2f5] text-[14px] h-screen w-screen overflow-hidden"
       >
         {children}
       </body>
