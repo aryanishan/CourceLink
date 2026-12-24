@@ -2,12 +2,18 @@
 
 import React, { useMemo, useRef, useState } from "react";
 import {
+  ArrowDownToLine,
   ArrowDownUp,
+  ArrowRight,
+  ArrowUpFromLine,
   CheckCircle2,
   ChevronDown,
   ChevronUp,
   Copy,
   Download,
+  Play,
+  RotateCcw,
+  Square,
   XCircle,
 } from "lucide-react";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -32,7 +38,18 @@ export function BottomPanel() {
     htmlPreviewDoc,
     breakpoints,
     debugSteps,
+    debugStepIndex,
+    debugPaused,
     debugSummary,
+    debugContinue,
+    debugStepOver,
+    debugStepInto,
+    debugStepOut,
+    debugRestart,
+    stopExecution,
+    terminalEntries,
+    terminalSplitOpen,
+    runTerminalCommand,
     bottomTabSql,
     setBottomTabSql,
     sqlResult,
@@ -46,6 +63,7 @@ export function BottomPanel() {
   const [sortCol, setSortCol] = useState<number | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(0);
+  const [termInput, setTermInput] = useState("");
   const pageSize = 50;
   const dragStartRef = useRef<{ y: number; h: number } | null>(null);
 
@@ -160,24 +178,29 @@ export function BottomPanel() {
         {activeMode === "code" ? (
           <div className="flex items-center gap-5 h-full overflow-x-auto">
             <PanelTab
+              active={bottomTabCode === "errors"}
+              onClick={() => setBottomTabCode("errors")}
+              label={`Problems${stderr ? " (1)" : ""}`}
+            />
+            <PanelTab
               active={bottomTabCode === "output"}
               onClick={() => setBottomTabCode("output")}
               label="Output"
             />
             <PanelTab
+              active={bottomTabCode === "debug"}
+              onClick={() => setBottomTabCode("debug")}
+              label={`Debug Console${debugSteps.length ? ` (${debugSteps.length})` : ""}`}
+            />
+            <PanelTab
+              active={bottomTabCode === "terminal"}
+              onClick={() => setBottomTabCode("terminal")}
+              label="Terminal"
+            />
+            <PanelTab
               active={bottomTabCode === "stdin"}
               onClick={() => setBottomTabCode("stdin")}
               label="Input (stdin)"
-            />
-            <PanelTab
-              active={bottomTabCode === "errors"}
-              onClick={() => setBottomTabCode("errors")}
-              label={`Errors${stderr ? " (1)" : ""}`}
-            />
-            <PanelTab
-              active={bottomTabCode === "debug"}
-              onClick={() => setBottomTabCode("debug")}
-              label={`Debug${debugSteps.length ? ` (${debugSteps.length})` : ""}`}
             />
             {htmlPreviewDoc && (
               <PanelTab
@@ -328,12 +351,82 @@ export function BottomPanel() {
               <div className="p-3.5 space-y-3 text-[12px]">
                 <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-[#232834]">
                   <span className="text-[#f0f2f5]">
-                    {debugSummary || "Click Debug in the top bar to attach trace & inspect variables."}
+                    {debugSummary || "Run Debug (F5) from the Run dropdown to step line-by-line as per code written."}
                   </span>
-                  <span className="font-mono text-[#8b949e]">
-                    Breakpoints: {activeBps.length ? activeBps.join(", ") : "All lines"}
-                  </span>
+
+                  <div className="flex items-center gap-2">
+                    {debugPaused && (
+                      <div className="flex items-center gap-1 px-2 py-1 rounded-[6px] bg-[#11141a] border border-[#F2B441]/50">
+                        <button
+                          type="button"
+                          onClick={debugContinue}
+                          title="Continue (F5)"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#72D690] flex items-center gap-1"
+                        >
+                          <Play className="w-3 h-3 fill-current" /> F5
+                        </button>
+                        <button
+                          type="button"
+                          onClick={debugStepOver}
+                          title="Step Over (F10)"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#6FA8FF] flex items-center gap-1"
+                        >
+                          <ArrowRight className="w-3 h-3" /> F10
+                        </button>
+                        <button
+                          type="button"
+                          onClick={debugStepInto}
+                          title="Step Into (F11)"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#6FA8FF] flex items-center gap-1"
+                        >
+                          <ArrowDownToLine className="w-3 h-3" /> F11
+                        </button>
+                        <button
+                          type="button"
+                          onClick={debugStepOut}
+                          title="Step Out (Shift+F11)"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#6FA8FF]"
+                        >
+                          <ArrowUpFromLine className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void debugRestart()}
+                          title="Restart"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#F2B441]"
+                        >
+                          <RotateCcw className="w-3 h-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => void stopExecution()}
+                          title="Stop"
+                          className="px-1.5 py-0.5 rounded hover:bg-[#181c24] text-[#FF7A8A]"
+                        >
+                          <Square className="w-3 h-3 fill-current" />
+                        </button>
+                      </div>
+                    )}
+                    <span className="font-mono text-[#8b949e]">
+                      Breakpoints: {activeBps.length ? activeBps.join(", ") : "All lines"}
+                    </span>
+                  </div>
                 </div>
+
+                {/* Live output emitted up to the current debug line */}
+                {debugSteps.length > 0 && (
+                  <div className="p-2.5 rounded-[6px] bg-[#11141a] border border-[#232834] font-mono text-[12px]">
+                    <div className="text-[11px] text-[#8b949e] mb-1">
+                      Step Output {debugPaused ? `(through line ${debugSteps[debugStepIndex]?.line ?? "-"})` : "(full)"}:
+                    </div>
+                    <pre className="text-[#72D690] whitespace-pre-wrap">
+                      {debugSteps
+                        .slice(0, debugStepIndex >= 0 ? debugStepIndex + 1 : debugSteps.length)
+                        .map((s) => s.stdout || "")
+                        .join("") || (debugPaused ? "(no output on lines executed so far)" : stdout || "(no output)")}
+                    </pre>
+                  </div>
+                )}
 
                 {debugSteps.length > 0 && (
                   <table className="w-full text-left border-collapse font-mono text-[12px]">
@@ -341,27 +434,106 @@ export function BottomPanel() {
                       <tr>
                         <th className="px-2.5 py-1.5">Line</th>
                         <th className="px-2.5 py-1.5">Scope</th>
+                        <th className="px-2.5 py-1.5">Code Statement</th>
                         <th className="px-2.5 py-1.5">Local Variables</th>
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-[#232834]/60">
-                      {debugSteps.map((st, idx) => (
-                        <tr key={idx} className={st.hit_breakpoint ? "bg-[#F2B441]/10" : ""}>
-                          <td className="px-2.5 py-1.5 text-[#F2B441]">
-                            {st.hit_breakpoint ? `● ${st.line}` : st.line}
-                          </td>
-                          <td className="px-2.5 py-1.5 text-[#6FA8FF]">{st.function}</td>
-                          <td className="px-2.5 py-1.5 text-[#f0f2f5]">
-                            {Object.keys(st.locals).length === 0
-                              ? "—"
-                              : Object.entries(st.locals)
-                                  .map(([k, v]) => `${k}=${v}`)
-                                  .join(", ")}
-                          </td>
-                        </tr>
-                      ))}
+                      {debugSteps.map((st, idx) => {
+                        const isCurrent = idx === debugStepIndex && debugPaused;
+                        return (
+                          <tr
+                            key={idx}
+                            onClick={() =>
+                              useIdeStore.setState({
+                                debugStepIndex: idx,
+                                debugActiveLine: st.line,
+                                debugPaused: true,
+                                isDebugging: true,
+                                isRunningCode: true,
+                              })
+                            }
+                            className={`cursor-pointer transition ${
+                              isCurrent
+                                ? "bg-[#F2B441]/20 ring-1 ring-inset ring-[#F2B441]/60"
+                                : st.hit_breakpoint
+                                ? "bg-[#FF7A8A]/10 hover:bg-[#181c24]"
+                                : "hover:bg-[#181c24]/70"
+                            }`}
+                          >
+                            <td className="px-2.5 py-1.5 text-[#F2B441] whitespace-nowrap">
+                              {isCurrent ? `▶ ${st.line}` : st.hit_breakpoint ? `● ${st.line}` : st.line}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-[#6FA8FF]">{st.function}</td>
+                            <td className="px-2.5 py-1.5 text-[#8b949e] max-w-[220px] truncate">
+                              {st.code || "—"}
+                            </td>
+                            <td className="px-2.5 py-1.5 text-[#f0f2f5]">
+                              {Object.keys(st.locals).length === 0
+                                ? "—"
+                                : Object.entries(st.locals)
+                                    .map(([k, v]) => `${k}=${v}`)
+                                    .join(", ")}
+                            </td>
+                          </tr>
+                        );
+                      })}
                     </tbody>
                   </table>
+                )}
+              </div>
+            )}
+
+            {bottomTabCode === "terminal" && (
+              <div className={`h-full flex ${terminalSplitOpen ? "divide-x divide-[#232834]" : ""}`}>
+                <div className="flex-1 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
+                  <div className="flex-1 overflow-y-auto space-y-1">
+                    {terminalEntries.map((entry) => (
+                      <pre
+                        key={entry.id}
+                        className={`whitespace-pre-wrap ${
+                          entry.kind === "input"
+                            ? "text-[#F2B441]"
+                            : entry.kind === "error"
+                            ? "text-[#FF7A8A]"
+                            : entry.kind === "info"
+                            ? "text-[#6FA8FF]"
+                            : "text-[#f0f2f5]"
+                        }`}
+                      >
+                        {entry.text}
+                      </pre>
+                    ))}
+                  </div>
+                  <form
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      const val = termInput;
+                      setTermInput("");
+                      void runTerminalCommand(val);
+                    }}
+                    className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2"
+                  >
+                    <span className="text-[#F2B441] shrink-0">PS courcelink&gt;</span>
+                    <input
+                      type="text"
+                      value={termInput}
+                      onChange={(e) => setTermInput(e.target.value)}
+                      placeholder="Type 'help', 'ls', 'run', 'run-code', 'debug', 'clear'..."
+                      className="flex-1 bg-transparent text-[#f0f2f5] focus:outline-none"
+                    />
+                  </form>
+                </div>
+                {terminalSplitOpen && (
+                  <div className="flex-1 flex flex-col p-3 font-mono text-[12.5px] min-w-0 bg-[#0d1016]">
+                    <div className="text-[#6FA8FF] mb-2">Split Terminal Session #2</div>
+                    <div className="text-[#8b949e] text-[12px]">
+                      Active runtime: {execStatus || "ready"} • Stdout buffer: {stdout ? `${stdout.length} bytes` : "empty"}
+                    </div>
+                    {stdout && (
+                      <pre className="mt-2 text-[#f0f2f5] whitespace-pre-wrap">{stdout}</pre>
+                    )}
+                  </div>
                 )}
               </div>
             )}
