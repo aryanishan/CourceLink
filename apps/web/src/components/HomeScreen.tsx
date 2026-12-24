@@ -1,15 +1,14 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { ArrowRight, Bug, Code2, Database, Star, X } from "lucide-react";
+import { ArrowRight, Bug, CheckCircle2, Code2, Shield, Star, Terminal, X } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CourceLinkLogo } from "@/components/CourceLinkLogo";
-import { detectLanguageClient } from "@/lib/languageRegistry";
+import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
 import {
   getExtColor,
   HOME_HIGHLIGHTS,
   HOME_REVIEWS,
-  QUICK_FILENAME_CHIPS,
   SAMPLE_RECENT_PROJECTS,
   SAMPLE_SQL_CONTINUE,
 } from "@/lib/mockData";
@@ -23,11 +22,13 @@ interface HomeScreenProps {
 
 const OUTLINE_SECTIONS = [
   { id: "overview", label: "Overview" },
-  { id: "name-file", label: "Name a file & start" },
-  { id: "ways-to-start", label: "Opening a project" },
+  { id: "languages", label: "Supported languages" },
+  { id: "opening-projects", label: "Opening a project" },
+  { id: "run-and-debug", label: "Running & debugging" },
+  { id: "sql-files", label: "Working with .sql files" },
   { id: "highlights", label: "Platform highlights" },
   { id: "recent-projects", label: "Recent projects" },
-  { id: "sql-practice", label: "Continue SQL practice" },
+  { id: "security", label: "Security & isolation" },
   { id: "reviews", label: "Developer reviews" },
 ];
 
@@ -37,39 +38,26 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
     demoLogin,
     projects,
     loadProject,
-    createFile,
     openLocalFolder,
     openLocalFolderFromInput,
     importFilesToProject,
     setActiveScreen,
     challenges,
     selectChallenge,
-    files,
   } = useIdeStore();
 
-  const [filename, setFilename] = useState("main.py");
-  const [creating, setCreating] = useState(false);
   const [homeNotice, setHomeNotice] = useState<string | null>(null);
   const [bannerOpen, setBannerOpen] = useState(true);
   const [activeSection, setActiveSection] = useState("overview");
   const [browserSupportsDirectFS, setBrowserSupportsDirectFS] = useState(false);
 
-  useEffect(() => {
-    setBrowserSupportsDirectFS(supportsFileSystemAccess());
-  }, []);
   const mainScrollRef = useRef<HTMLElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
 
-  const trimmed = filename.trim();
-  const detected = trimmed
-    ? detectLanguageClient(
-        trimmed,
-        files.map((f) => f.path)
-      )
-    : null;
-  const isUnknownExt = Boolean(detected && detected.source === "fallback");
-  const extColor = detected ? getExtColor(trimmed) : "#8b949e";
+  useEffect(() => {
+    setBrowserSupportsDirectFS(supportsFileSystemAccess());
+  }, []);
 
   const ensureSession = async () => {
     if (!useIdeStore.getState().user) {
@@ -82,19 +70,6 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
     const el = document.getElementById(sectionId);
     if (el) {
       el.scrollIntoView({ behavior: "smooth", block: "start" });
-    }
-  };
-
-  const handleCreateFile = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!trimmed) return;
-    setCreating(true);
-    try {
-      await ensureSession();
-      await createFile(trimmed);
-      setActiveScreen("editor");
-    } finally {
-      setCreating(false);
     }
   };
 
@@ -151,7 +126,6 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
       allChallenges.find((c) => c.id === SAMPLE_SQL_CONTINUE.challengeId) || allChallenges[0];
     if (target) {
       await selectChallenge(target);
-      setActiveScreen("sql");
     } else {
       setActiveScreen("sql");
     }
@@ -167,7 +141,7 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
       <AppSidebar onOpenAuthModal={onOpenAuthModal} onJumpSection={jumpToSection} />
 
       <div className="flex-1 flex flex-col min-w-0 min-h-0 pt-[52px] md:pt-0">
-        {/* Announcement Strip inspired by VS Code Docs */}
+        {/* Announcement Strip */}
         {bannerOpen && (
           <div className="h-[34px] px-4 bg-[#11141a] border-b border-[#232834] flex items-center justify-between text-[12px] shrink-0">
             <div className="w-4" />
@@ -176,7 +150,7 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
               onClick={() => void navigateWithSession("editor")}
               className="text-[#F2B441] hover:underline truncate"
             >
-              New: Step Debugger with Python trace &amp; PostgreSQL (PGlite) WASM now live in CourceLink →
+              New: Step Debugger with Python variable trace &amp; automatic .sql database environments in CourceLink →
             </button>
             <button
               type="button"
@@ -190,10 +164,10 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
         )}
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
-          {/* Main Editorial Column */}
+          {/* Main Long-Scroll Editorial Column */}
           <main ref={mainScrollRef} className="flex-1 overflow-y-auto px-6 md:px-12 py-10">
-            <div className="max-w-[780px] mx-auto space-y-12">
-              {/* 1. Overview / First Impression */}
+            <div className="max-w-[780px] mx-auto space-y-14">
+              {/* 1. Overview */}
               <section id="overview" className="space-y-5">
                 <div className="flex items-center gap-3">
                   <CourceLinkLogo size={32} />
@@ -202,7 +176,7 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                   </span>
                 </div>
 
-                <h1 className="text-[34px] md:text-[40px] font-semibold tracking-tight text-[#f0f2f5] leading-tight">
+                <h1 className="text-[34px] md:text-[42px] font-semibold tracking-tight text-[#f0f2f5] leading-tight">
                   CourceLink for the Web
                 </h1>
 
@@ -224,138 +198,134 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                         <Code2 className="w-3.5 h-3.5 text-[#F2B441]" />
                         Launch Demo IDE
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => void navigateWithSession("sql")}
-                        className="px-4 py-2 rounded-[6px] bg-[#11141a] hover:bg-[#181c24] border border-[#232834] text-[#f0f2f5] text-[13px] font-medium flex items-center gap-1.5 transition"
-                      >
-                        <Database className="w-3.5 h-3.5 text-[#4FD1B8]" />
-                        Open SQL Lab
-                      </button>
                     </>
                   ) : (
-                    <>
-                      <button
-                        type="button"
-                        onClick={() => setActiveScreen("editor")}
-                        className="px-4 py-2 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[13px] font-semibold flex items-center gap-1.5 transition"
-                      >
-                        Open Code Editor <ArrowRight className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setActiveScreen("sql")}
-                        className="px-4 py-2 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[#f0f2f5] text-[13px] font-medium flex items-center gap-1.5 transition"
-                      >
-                        <Database className="w-3.5 h-3.5 text-[#4FD1B8]" />
-                        Open SQL Lab
-                      </button>
-                    </>
+                    <button
+                      type="button"
+                      onClick={() => setActiveScreen("editor")}
+                      className="px-4 py-2 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[13px] font-semibold flex items-center gap-1.5 transition"
+                    >
+                      Open Code Editor <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
                   )}
+                  <button
+                    type="button"
+                    onClick={() => jumpToSection("languages")}
+                    className="px-4 py-2 rounded-[6px] bg-[#11141a] hover:bg-[#181c24] border border-[#232834] text-[#8b949e] hover:text-[#f0f2f5] text-[13px] font-medium transition"
+                  >
+                    Supported Languages
+                  </button>
                 </div>
 
-                <div className="space-y-3 text-[15px] text-[#c9d1d9] leading-[1.65]">
+                <div className="space-y-4 text-[15px] text-[#c9d1d9] leading-[1.7]">
                   <p>
-                    <strong className="text-[#f0f2f5]">CourceLink</strong> provides a zero-install Universal IDE and interactive SQL Practice Lab running directly in your browser. Create any file by extension—the platform automatically detects your language, configures Monaco Editor, and provisions the right managed runtime.
+                    <strong className="text-[#f0f2f5]">CourceLink</strong> provides a zero-install browser development environment combining a multi-language Monaco editor, local and cloud workspaces, isolated code execution, step debugging, and built-in database sessions.
+                  </p>
+                  <p>
+                    Every file you create is routed automatically by its extension—whether it is <code className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#6FA8FF]">main.py</code>, <code className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#B79CFF]">main.cpp</code>, <code className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#FF8F7D]">Main.java</code>, <code className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#F0DB6A]">app.js</code>, or <code className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#4FD1B8]">query.sql</code>. You never pick compilers or configure local SDKs.
                   </p>
                   <p className="text-[#8b949e]">
                     {user
-                      ? `Signed in as ${user.name}. Open a local folder from your computer, sync cloud workspaces across devices, debug with breakpoints, or practice PostgreSQL, DuckDB, and SQLite.`
-                      : "Whether you are learning Python/C++/Java, preparing for technical interviews, or teaching SQL analytics, you can start coding in seconds without installing compilers or database servers."}
+                      ? `Welcome back, ${user.name}. Choose a recent project below, open a local folder from disk, or jump straight into the Code Editor.`
+                      : "Start exploring immediately with the Instant Demo workspace, or create a free account to persist cloud projects and track your progress."}
                   </p>
+                </div>
+
+                {/* Quick Platform Metrics Strip */}
+                <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 pt-2">
+                  {[
+                    { val: "15+", label: "File extensions detected" },
+                    { val: "0", label: "Local compilers required" },
+                    { val: "3", label: "SQL engines (.sql auto-active)" },
+                    { val: "100%", label: "Isolated run & debug" },
+                  ].map((stat) => (
+                    <div
+                      key={stat.label}
+                      className="p-3.5 rounded-[8px] bg-[#11141a] border border-[#232834]"
+                    >
+                      <div className="font-mono text-[22px] font-semibold text-[#F2B441]">
+                        {stat.val}
+                      </div>
+                      <div className="text-[12px] text-[#8b949e] mt-0.5">{stat.label}</div>
+                    </div>
+                  ))}
                 </div>
               </section>
 
-              {/* 2. Name a File & Start Coding */}
-              <section id="name-file" className="space-y-3.5 pt-2 border-t border-[#232834]">
-                <h2 className="text-[22px] font-semibold text-[#f0f2f5] pt-4">
-                  Name a file and start coding
+              {/* 2. Supported Languages & Runtimes */}
+              <section id="languages" className="space-y-4 pt-6 border-t border-[#232834]">
+                <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
+                  Supported languages &amp; auto-detection
                 </h2>
-                <p className="text-[14px] text-[#8b949e]">
-                  Enter any filename below. Unknown extensions remain editable as plain text; supported extensions auto-bind their runtime.
+                <p className="text-[14.5px] text-[#c9d1d9] leading-[1.7]">
+                  The file extension is the universal signal in CourceLink. Creating or opening a file automatically resolves its editor syntax grammar, project manifest hints (<code className="text-[#f0f2f5]">package.json</code>, <code className="text-[#f0f2f5]">requirements.txt</code>, <code className="text-[#f0f2f5]">go.mod</code>, <code className="text-[#f0f2f5]">pom.xml</code>, <code className="text-[#f0f2f5]">Makefile</code>), and execution engine—including <code className="text-[#4FD1B8]">.sql</code> files.
                 </p>
 
-                <form
-                  onSubmit={handleCreateFile}
-                  className="w-full rounded-[10px] bg-[#11141a] border border-[#F2B441] px-4 py-2.5 flex flex-col sm:flex-row sm:items-center gap-3"
-                >
-                  <input
-                    type="text"
-                    value={filename}
-                    onChange={(e) => setFilename(e.target.value)}
-                    placeholder="Type a filename (e.g. main.py, app.cpp, query.sql)..."
-                    aria-label="Filename with extension"
-                    className="flex-1 bg-transparent font-mono text-[18px] text-[#f0f2f5] placeholder-[#8b949e]/60 focus:outline-none min-w-0"
-                  />
-
-                  <div className="flex items-center justify-between sm:justify-end gap-3 shrink-0">
-                    {detected && (
-                      <div className="text-right leading-tight">
-                        <div
-                          className="text-[12.5px] font-medium"
-                          style={{ color: isUnknownExt ? "#8b949e" : extColor }}
-                        >
-                          {isUnknownExt
-                            ? "Plain text, can't be run"
-                            : `${detected.language.display_name} detected`}
-                        </div>
-                        <div className="text-[11px] text-[#8b949e]">
-                          {isUnknownExt
-                            ? "Editable as plain text"
-                            : detected.language.preferred_engine === "browser_worker"
-                            ? "Browser Worker"
-                            : detected.language.preferred_engine === "sql_session"
-                            ? "SQL Lab router"
-                            : `Managed ${detected.language.runtime_version}`}
-                        </div>
-                      </div>
-                    )}
-
-                    <button
-                      type="submit"
-                      disabled={!trimmed || creating}
-                      className="px-4 py-2 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] disabled:opacity-40 text-[#0a0c10] text-[13px] font-semibold transition"
-                    >
-                      {creating ? "Opening..." : "Create file"}
-                    </button>
-                  </div>
-                </form>
-
-                <div className="flex flex-wrap items-center gap-2 pt-1">
-                  {QUICK_FILENAME_CHIPS.map((chip) => (
-                    <button
-                      key={chip.filename}
-                      type="button"
-                      onClick={() => setFilename(chip.filename)}
-                      className="px-2.5 py-1 rounded-[6px] bg-[#11141a] hover:bg-[#181c24] border border-[#232834] text-[12px] font-mono text-[#f0f2f5] flex items-center gap-2 transition"
-                    >
-                      <span
-                        className="w-[7px] h-[7px] rounded-[2px]"
-                        style={{ backgroundColor: getExtColor(chip.ext) }}
-                      />
-                      {chip.filename}
-                    </button>
-                  ))}
+                <div className="rounded-[8px] bg-[#11141a] border border-[#232834] overflow-x-auto">
+                  <table className="w-full text-left border-collapse text-[13px]">
+                    <thead className="bg-[#181c24] border-b border-[#232834] text-[#8b949e]">
+                      <tr>
+                        <th className="px-4 py-2.5 font-medium">Language</th>
+                        <th className="px-4 py-2.5 font-medium">Extensions</th>
+                        <th className="px-4 py-2.5 font-medium">Managed Runtime</th>
+                        <th className="px-4 py-2.5 font-medium">Execution Plane</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#232834]">
+                      {CLIENT_LANGUAGE_REGISTRY.filter((s) => s.runnable).map((spec) => (
+                        <tr key={spec.language_id} className="hover:bg-[#181c24]/50">
+                          <td className="px-4 py-2.5 font-medium text-[#f0f2f5]">
+                            {spec.display_name}
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[12px]">
+                            <span style={{ color: getExtColor(spec.supported_extensions[0] || ".txt") }}>
+                              {spec.supported_extensions.join(", ")}
+                            </span>
+                          </td>
+                          <td className="px-4 py-2.5 font-mono text-[12px] text-[#8b949e]">
+                            {spec.runtime_version}
+                          </td>
+                          <td className="px-4 py-2.5 text-[12px] text-[#c9d1d9]">
+                            {spec.preferred_engine === "browser_worker"
+                              ? "Browser Web Worker"
+                              : spec.preferred_engine === "browser_preview"
+                              ? "Sandboxed Iframe Preview"
+                              : spec.preferred_engine === "sql_session"
+                              ? "Auto-activated SQL Engine"
+                              : "Isolated Server Worker"}
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
+
+                <p className="text-[13px] text-[#8b949e]">
+                  Files with unknown extensions (e.g., <code className="font-mono">.env.example</code> or <code className="font-mono">.txt</code>) remain editable as plain text without guessing an unsupported compiler.
+                </p>
+              </section>
+
+              {/* 3. Opening a Project */}
+              <section id="opening-projects" className="space-y-4 pt-6 border-t border-[#232834]">
+                <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
+                  Opening a project
+                </h2>
+                <p className="text-[14.5px] text-[#c9d1d9] leading-[1.7]">
+                  Work seamlessly with folders on your local computer, persistent cloud workspaces stored with object versioning, or portable ZIP archives. All storage providers share the same editor interface.
+                </p>
 
                 {homeNotice && (
                   <div className="px-4 py-2.5 rounded-[8px] bg-[#11141a] border border-[#FF7A8A] text-[13px] text-[#FF7A8A]">
                     {homeNotice}
                   </div>
                 )}
-              </section>
 
-              {/* 3. Opening a Project (Three Ways to Start) */}
-              <section id="ways-to-start" className="space-y-4 pt-2 border-t border-[#232834]">
-                <h2 className="text-[22px] font-semibold text-[#f0f2f5] pt-4">
-                  Opening a project
-                </h2>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
                   <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] flex flex-col justify-between gap-4">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <h3 className="text-[14px] font-semibold text-[#f0f2f5]">Local folder</h3>
                       <p className="text-[12.5px] text-[#8b949e] leading-relaxed">
-                        Edit files directly on your machine with explicit folder permissions.
+                        Grant access to a folder on disk using the File System Access API (with automatic folder fallback on HTTP).
                       </p>
                     </div>
                     <button
@@ -384,10 +354,10 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                   </div>
 
                   <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] flex flex-col justify-between gap-4">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <h3 className="text-[14px] font-semibold text-[#f0f2f5]">Cloud project</h3>
                       <p className="text-[12.5px] text-[#8b949e] leading-relaxed">
-                        Autosaved with version history and conflict-safe sync across devices.
+                        Autosaved with SHA-256 content hashes and optimistic concurrency conflict detection.
                       </p>
                     </div>
                     <button
@@ -400,10 +370,10 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                   </div>
 
                   <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] flex flex-col justify-between gap-4">
-                    <div className="space-y-1">
+                    <div className="space-y-1.5">
                       <h3 className="text-[14px] font-semibold text-[#f0f2f5]">Import a ZIP</h3>
                       <p className="text-[12.5px] text-[#8b949e] leading-relaxed">
-                        Upload or export full workspace archives on any browser.
+                        Upload an existing archive or export any project as a clean ZIP bundle anytime.
                       </p>
                     </div>
                     <button
@@ -424,9 +394,87 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                 </div>
               </section>
 
-              {/* 4. Platform Highlights */}
-              <section id="highlights" className="space-y-4 pt-2 border-t border-[#232834]">
-                <h2 className="text-[22px] font-semibold text-[#f0f2f5] pt-4">
+              {/* 4. Running & Debugging Code */}
+              <section id="run-and-debug" className="space-y-4 pt-6 border-t border-[#232834]">
+                <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
+                  Running &amp; debugging code
+                </h2>
+                <p className="text-[14.5px] text-[#c9d1d9] leading-[1.7]">
+                  Inside the Code Editor, press <kbd className="px-1.5 py-0.5 rounded bg-[#181c24] border border-[#232834] font-mono text-[12px]">Ctrl + Enter</kbd> or click <strong className="text-[#F2B441]">Run</strong> to compile and stream output in real time over Server-Sent Events (or instantly inside a browser Web Worker for JavaScript).
+                </p>
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-2">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f0f2f5]">
+                      <Terminal className="w-4 h-4 text-[#F2B441]" />
+                      Output, Stdin &amp; Errors
+                    </div>
+                    <p className="text-[13px] text-[#8b949e] leading-relaxed">
+                      The bottom panel stays collapsed until your first run. Supply interactive program input in the <strong>Input (stdin)</strong> tab; compilation or runtime errors jump straight to <strong>Errors</strong>.
+                    </p>
+                  </div>
+                  <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-2">
+                    <div className="flex items-center gap-2 text-[14px] font-semibold text-[#f0f2f5]">
+                      <Bug className="w-4 h-4 text-[#F2B441]" />
+                      Breakpoints &amp; Step Trace
+                    </div>
+                    <p className="text-[13px] text-[#8b949e] leading-relaxed">
+                      Click the editor gutter margin to toggle red breakpoints, then click <strong>Debug</strong>. Python captures <code className="font-mono text-[#f0f2f5]">sys.settrace</code> line &amp; local variable snapshots; C/C++/Java compile with <code className="font-mono text-[#f0f2f5]">-g</code> debug symbols.
+                    </p>
+                  </div>
+                </div>
+              </section>
+
+              {/* 5. Working with .sql Files */}
+              <section id="sql-files" className="space-y-4 pt-6 border-t border-[#232834]">
+                <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
+                  Working with <code className="font-mono text-[#4FD1B8]">.sql</code> files
+                </h2>
+                <p className="text-[14.5px] text-[#c9d1d9] leading-[1.7]">
+                  SQL is not a separate app in CourceLink—it works just like Python, C++, or Java. Whenever you open or create a <code className="font-mono text-[#4FD1B8]">.sql</code> file inside your workspace (such as <code className="font-mono">practice.sql</code> or <code className="font-mono">analytics.sql</code>), its SQL environment activates automatically.
+                </p>
+
+                <ul className="space-y-2 text-[14px] text-[#c9d1d9]">
+                  {[
+                    "Engine selector appears in the top bar: choose PostgreSQL (PGlite WASM), SQLite (isolated server session), or DuckDB-Wasm.",
+                    "Open the Database icon on the left rail to inspect tables, primary keys, column types, row counts, or import CSV files.",
+                    "Results render in a sortable, paginated grid with explicit NULL pills, query timing, and one-click CSV / JSON export.",
+                    "Practice challenges load directly as .sql tabs in your editor and grade column shapes, NULLs, ordering, and post-DML state.",
+                  ].map((line, i) => (
+                    <li key={i} className="flex items-start gap-2.5">
+                      <CheckCircle2 className="w-4 h-4 text-[#F2B441] shrink-0 mt-0.5" />
+                      <span>{line}</span>
+                    </li>
+                  ))}
+                </ul>
+
+                <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-3">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-[14px] font-semibold text-[#f0f2f5]">
+                        {SAMPLE_SQL_CONTINUE.title}
+                      </div>
+                      <div className="text-[12px] text-[#8b949e]">
+                        {SAMPLE_SQL_CONTINUE.engine} • {SAMPLE_SQL_CONTINUE.dataset}
+                      </div>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void resumeSqlChallenge()}
+                      className="px-3.5 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[12.5px] font-semibold transition"
+                    >
+                      Open challenge .sql
+                    </button>
+                  </div>
+                  <pre className="p-3 rounded-[6px] bg-[#0a0c10] border border-[#232834] font-mono text-[12px] text-[#f0f2f5] leading-relaxed overflow-x-auto">
+                    {SAMPLE_SQL_CONTINUE.query}
+                  </pre>
+                </div>
+              </section>
+
+              {/* 6. Platform Highlights */}
+              <section id="highlights" className="space-y-4 pt-6 border-t border-[#232834]">
+                <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
                   Platform highlights
                 </h2>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -437,7 +485,6 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                     >
                       <div className="space-y-2">
                         <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[#F2B441]">
-                          {item.id === "hl-ide" && <Bug className="w-3.5 h-3.5" />}
                           {item.badge}
                         </span>
                         <h3 className="text-[14px] font-semibold text-[#f0f2f5]">{item.title}</h3>
@@ -455,10 +502,10 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                 </div>
               </section>
 
-              {/* 5. Recent Projects */}
-              <section id="recent-projects" className="space-y-3 pt-2 border-t border-[#232834]">
-                <div className="flex items-center justify-between pt-4">
-                  <h2 className="text-[22px] font-semibold text-[#f0f2f5]">Recent projects</h2>
+              {/* 7. Recent Projects */}
+              <section id="recent-projects" className="space-y-3 pt-6 border-t border-[#232834]">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-[24px] font-semibold text-[#f0f2f5]">Recent projects</h2>
                   <button
                     type="button"
                     onClick={() => void navigateWithSession("editor")}
@@ -563,54 +610,44 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                 </div>
               </section>
 
-              {/* 6. Continue SQL Practice */}
-              <section id="sql-practice" className="space-y-3 pt-2 border-t border-[#232834]">
-                <h2 className="text-[22px] font-semibold text-[#f0f2f5] pt-4">
-                  Continue SQL practice
-                </h2>
-                <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-3.5">
-                  <div className="flex items-start justify-between gap-2">
-                    <div>
-                      <div className="text-[14px] font-semibold text-[#f0f2f5]">
-                        {SAMPLE_SQL_CONTINUE.title}
-                      </div>
-                      <div className="text-[12px] text-[#8b949e]">
-                        {SAMPLE_SQL_CONTINUE.engine}, {SAMPLE_SQL_CONTINUE.dataset}
-                      </div>
-                    </div>
-                    <span className="text-[12px] font-medium text-[#F2B441]">
-                      {SAMPLE_SQL_CONTINUE.difficulty}
-                    </span>
+              {/* 8. Security & Execution Isolation */}
+              <section id="security" className="space-y-4 pt-6 border-t border-[#232834]">
+                <div className="flex items-center gap-2.5">
+                  <Shield className="w-5 h-5 text-[#F2B441]" />
+                  <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
+                    Security &amp; execution isolation
+                  </h2>
+                </div>
+                <p className="text-[14.5px] text-[#c9d1d9] leading-[1.7]">
+                  CourceLink strictly separates the control-plane database (users, projects, file metadata, challenge definitions) from untrusted code execution workers and learner practice databases.
+                </p>
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-[13px]">
+                  <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-1.5">
+                    <div className="font-semibold text-[#f0f2f5]">Ephemeral Code Sandboxes</div>
+                    <p className="text-[#8b949e] leading-relaxed">
+                      Every server run stages files into an isolated temporary directory with stripped control-plane environment variables, per-user concurrency quotas, output byte caps, and wall-clock timeouts.
+                    </p>
                   </div>
-
-                  <pre className="p-3 rounded-[6px] bg-[#0a0c10] border border-[#232834] font-mono text-[12px] text-[#f0f2f5] leading-relaxed overflow-x-auto">
-                    {SAMPLE_SQL_CONTINUE.query}
-                  </pre>
-
-                  <div className="flex items-center justify-between pt-0.5">
-                    <span className="text-[12px] text-[#8b949e]">
-                      {challenges.length > 0
-                        ? `${challenges.filter((c) => c.solved_by_user).length} of ${challenges.length} solved`
-                        : `${SAMPLE_SQL_CONTINUE.attemptsCount} attempts so far`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => void resumeSqlChallenge()}
-                      className="px-3.5 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[13px] font-semibold transition"
-                    >
-                      Resume challenge
-                    </button>
+                  <div className="p-4 rounded-[8px] bg-[#11141a] border border-[#232834] space-y-1.5">
+                    <div className="font-semibold text-[#f0f2f5]">Isolated Practice Databases</div>
+                    <p className="text-[#8b949e] leading-relaxed">
+                      Browser SQL runs in local WASM sandboxes (PGlite / DuckDB-Wasm); server SQL sessions use disposable per-session databases with restricted system functions and row caps.
+                    </p>
                   </div>
                 </div>
               </section>
 
-              {/* 7. Developer Reviews */}
-              <section id="reviews" className="space-y-4 pt-2 border-t border-[#232834] pb-6">
-                <div className="flex flex-wrap items-center justify-between gap-2 pt-4">
-                  <h2 className="text-[22px] font-semibold text-[#f0f2f5]">
+              {/* 9. Developer Reviews + Final CTA */}
+              <section id="reviews" className="space-y-5 pt-6 border-t border-[#232834] pb-10">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="text-[24px] font-semibold text-[#f0f2f5]">
                     Trusted by students &amp; developers
                   </h2>
-                  <span className="text-[12px] text-[#8b949e]">4.9 / 5 average rating</span>
+                  <span className="text-[12px] text-[#8b949e]">
+                    {challenges.length > 0
+                      ? `${challenges.length} interactive SQL challenges ready`
+                      : "4.9 / 5 average rating"}
+                  </span>
                 </div>
 
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
@@ -636,11 +673,40 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                     </div>
                   ))}
                 </div>
+
+                <div className="p-5 rounded-[10px] bg-[#11141a] border border-[#F2B441]/50 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div>
+                    <div className="text-[16px] font-semibold text-[#f0f2f5]">
+                      Ready to start coding in CourceLink?
+                    </div>
+                    <div className="text-[13px] text-[#8b949e]">
+                      Open the unified Code Editor to run Python, C++, Java, JavaScript, or .sql files right now.
+                    </div>
+                  </div>
+                  <div className="flex items-center gap-2.5 shrink-0">
+                    {!user && (
+                      <button
+                        type="button"
+                        onClick={() => onOpenAuthModal("register")}
+                        className="px-4 py-2 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[#f0f2f5] text-[13px] font-medium"
+                      >
+                        Sign Up
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => void navigateWithSession("editor")}
+                      className="px-4 py-2 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[13px] font-semibold flex items-center gap-1.5"
+                    >
+                      Open Code Editor <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                </div>
               </section>
             </div>
           </main>
 
-          {/* Right "ON THIS PAGE" Outline Rail (VS Code Docs style) */}
+          {/* Right "ON THIS PAGE" Outline Rail */}
           <aside className="hidden xl:block w-[220px] shrink-0 px-4 py-10 overflow-y-auto select-none">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] mb-3 pl-3">
               On this page
