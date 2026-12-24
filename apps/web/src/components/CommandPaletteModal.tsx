@@ -60,8 +60,8 @@ export function CommandPaletteModal() {
       {
         id: "cmd:run",
         title: activeMode === "sql" ? "> Run SQL Query" : "> Run Active File",
-        subtitle: "Execute using automatically detected runtime",
-        icon: <Play className="w-3.5 h-3.5 text-[#4fc1ff]" />,
+        subtitle: "Execute via auto-detected runtime",
+        icon: <Play className="w-3.5 h-3.5 text-[#f2c94c]" />,
         action: () => {
           if (activeMode === "sql") void runSqlQuery();
           else void runActiveFile();
@@ -70,29 +70,29 @@ export function CommandPaletteModal() {
       {
         id: "cmd:sql",
         title: "> Switch to SQL Lab",
-        subtitle: "PostgreSQL (PGlite), SQLite, and DuckDB workspace",
-        icon: <Database className="w-3.5 h-3.5 text-[#4ec9b0]" />,
+        subtitle: "PostgreSQL (PGlite), SQLite, and DuckDB",
+        icon: <Database className="w-3.5 h-3.5 text-[#38bdf8]" />,
         action: () => setActivityView("sql"),
       },
       {
         id: "cmd:practice",
         title: "> Open SQL Practice Challenges",
-        subtitle: "Browse semantically graded SQL exercises",
-        icon: <Command className="w-3.5 h-3.5 text-[#cca700]" />,
+        subtitle: "Semantically graded SQL exercises",
+        icon: <Command className="w-3.5 h-3.5 text-[#f2c94c]" />,
         action: () => setActivityView("practice"),
       },
       {
         id: "cmd:sidebar",
-        title: `> ${sidebarOpen ? "Hide" : "Show"} Primary Side Bar`,
+        title: `> ${sidebarOpen ? "Hide" : "Show"} Side Bar`,
         subtitle: "Ctrl+B",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#cccccc]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#94a3b8]" />,
         action: () => setSidebarOpen(!sidebarOpen),
       },
       {
         id: "cmd:panel",
-        title: `> ${bottomCollapsed ? "Show" : "Hide"} Bottom Panel`,
+        title: `> ${bottomCollapsed ? "Show" : "Hide"} Output Panel`,
         subtitle: "Ctrl+J",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#cccccc]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#94a3b8]" />,
         action: () => setBottomCollapsed(!bottomCollapsed),
       },
     ];
@@ -121,24 +121,24 @@ export function CommandPaletteModal() {
 
   return (
     <div
-      className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center pt-[44px]"
+      className="fixed inset-0 z-50 bg-black/55 backdrop-blur-[2px] flex items-start justify-center pt-[52px]"
       onClick={() => setCommandPaletteOpen(false)}
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[560px] max-w-[92vw] bg-[#252526] border border-[#454545] rounded-[6px] shadow-2xl overflow-hidden"
+        className="w-[540px] max-w-[92vw] bg-[#111620] border border-[#2a3346] rounded-xl shadow-2xl overflow-hidden"
       >
-        <div className="p-2 border-b border-[#3c3c3c]">
+        <div className="p-2.5 border-b border-[#1e2532]">
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search files by name or run > command..."
-            className="w-full px-2.5 py-1.5 bg-[#3c3c3c] border border-[#0078d4] text-[13px] text-white focus:outline-none rounded-[3px]"
+            placeholder="Jump to file or type > command..."
+            className="w-full px-3 py-1.5 rounded-lg bg-[#0b0e14] border border-[#38bdf8]/70 text-[13px] text-white placeholder-[#64748b] focus:outline-none"
           />
         </div>
-        <div className="max-h-72 overflow-y-auto py-1">
+        <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
           {items.map((item) => (
             <button
               key={item.id}
@@ -148,13 +148,13 @@ export function CommandPaletteModal() {
                 setQuery("");
                 item.action();
               }}
-              className="w-full px-3 py-1.5 flex items-center justify-between gap-3 text-left hover:bg-[#04395e] text-[#cccccc] hover:text-white"
+              className="w-full px-3 py-2 rounded-lg flex items-center justify-between gap-3 text-left hover:bg-[#1a2744] text-[#cbd5e1] hover:text-white transition"
             >
-              <div className="flex items-center gap-2 min-w-0">
+              <div className="flex items-center gap-2.5 min-w-0">
                 {item.icon}
                 <span className="text-[12px] truncate">{item.title}</span>
               </div>
-              <span className="text-[11px] text-[#858585] shrink-0">{item.subtitle}</span>
+              <span className="text-[11px] text-[#64748b] shrink-0">{item.subtitle}</span>
             </button>
           ))}
         </div>
