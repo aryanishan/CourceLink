@@ -87,6 +87,13 @@ export function FileExplorer() {
 
       {/* File List with Extension Badges */}
       <div className="flex-1 overflow-y-auto p-2 space-y-1">
+        {files.length === 0 && (
+          <div className="px-2.5 py-6 text-center text-[12px] text-[#8b949e] leading-relaxed">
+            Workspace is empty.
+            <br />
+            Click <strong className="text-[#f0f2f5]">+</strong> above to create a file.
+          </div>
+        )}
         {files.map((f) => {
           const active = f.path === activeFilePath;
           const extLabel = getExtLabel(f.path);
