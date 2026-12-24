@@ -341,3 +341,67 @@ func ResolveByLanguageID(langID string) (LanguageSpec, bool) {
 	s, ok := idToSpec[strings.ToLower(strings.TrimSpace(langID))]
 	return s, ok
 }
+
+// DetectByContent inspects source code content to detect the language regardless of file extension.
+func DetectByContent(content, fallbackFilename string, projectFiles []string) DetectionResult {
+	lower := strings.ToLower(content)
+	trimmed := strings.TrimSpace(content)
+
+	langID := ""
+	switch {
+	case strings.Contains(lower, "<?php"):
+		langID = "php"
+	case strings.Contains(lower, "<!doctype html") || strings.Contains(lower, "<html") || strings.Contains(lower, "<body"):
+		langID = "html"
+	case strings.Contains(lower, "#include <iostream>") || strings.Contains(lower, "#include<iostream>") ||
+		strings.Contains(lower, "std::cout") || strings.Contains(lower, "std::cin") ||
+		strings.Contains(lower, "using namespace std") || strings.Contains(content, "cout <<") ||
+		strings.Contains(lower, "#include <bits/stdc++.h>") || strings.Contains(lower, "std::vector"):
+		langID = "cpp"
+	case strings.Contains(lower, "#include <stdio.h>") || strings.Contains(lower, "#include <stdlib.h>") ||
+		strings.Contains(lower, "#include<stdio.h>") || (strings.Contains(content, "printf(") && strings.Contains(content, "int main")):
+		langID = "c"
+	case strings.Contains(content, "public static void main") || strings.Contains(content, "System.out.print") ||
+		(strings.Contains(content, "public class ") && strings.Contains(content, "{")):
+		langID = "java"
+	case strings.Contains(content, "package main") && strings.Contains(content, "func main("):
+		langID = "go"
+	case strings.Contains(content, "fn main()") && (strings.Contains(content, "println!") || strings.Contains(content, "let ")):
+		langID = "rust"
+	case (strings.Contains(content, ": string") || strings.Contains(content, ": number") || strings.Contains(content, "interface ")) &&
+		(strings.Contains(content, "console.log") || strings.Contains(content, "export ") || strings.Contains(content, "=>")):
+		langID = "typescript"
+	case strings.Contains(content, "console.log(") || strings.Contains(content, "process.stdout") ||
+		strings.Contains(content, "require(") || (strings.Contains(content, "function ") && strings.Contains(content, "{")):
+		langID = "javascript"
+	case (strings.HasPrefix(lower, "select ") || strings.HasPrefix(lower, "with ") ||
+		strings.HasPrefix(lower, "create table") || strings.HasPrefix(lower, "insert into") ||
+		strings.Contains(lower, "\nselect ") || strings.Contains(lower, "\ncreate table")) &&
+		!strings.Contains(content, "def ") && !strings.Contains(content, "print("):
+		langID = "sql"
+	case strings.Contains(content, "def ") && strings.Contains(content, "end") &&
+		strings.Contains(content, "puts ") && !strings.Contains(content, ":"):
+		langID = "ruby"
+	case strings.Contains(content, "print(") || strings.Contains(content, "if __name__") ||
+		(strings.Contains(content, "def ") && strings.Contains(content, ":")) ||
+		strings.Contains(trimmed, "import "):
+		langID = "python"
+	}
+
+	if langID != "" {
+		if spec, ok := ResolveByLanguageID(langID); ok {
+			ext := ""
+			if len(spec.Extensions) > 0 {
+				ext = spec.Extensions[0]
+			}
+			return DetectionResult{
+				Filename:      fallbackFilename,
+				NormalizedExt: ext,
+				Language:      spec,
+				Source:        "content",
+			}
+		}
+	}
+
+	return DetectByFilename(fallbackFilename, projectFiles)
+}
