@@ -32,7 +32,7 @@ func Load() Config {
 		ObjectStoreDir:         getEnv("OBJECT_STORE_DIR", "./data/objects"),
 		JWTSecret:              getEnv("JWT_SECRET", "courcelink-dev-secret-change-in-production"),
 		SessionTTL:             time.Duration(getEnvInt("SESSION_TTL_HOURS", 24)) * time.Hour,
-		ExecTimeout:            time.Duration(getEnvInt("EXEC_TIMEOUT_SECONDS", 10)) * time.Second,
+		ExecTimeout:            time.Duration(getEnvInt("EXEC_TIMEOUT_SECONDS", 60)) * time.Second,
 		ExecMaxOutputBytes:     getEnvInt("EXEC_MAX_OUTPUT_BYTES", 262144),
 		ExecConcurrencyPerUser: getEnvInt("EXEC_CONCURRENCY_PER_USER", 3),
 		SQLSessionTTL:          time.Duration(getEnvInt("SQL_SESSION_TTL_MINUTES", 120)) * time.Minute,
