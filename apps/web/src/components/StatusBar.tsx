@@ -35,7 +35,7 @@ export function StatusBar() {
       ? "#4FD1B8"
       : activeFilePath
       ? getExtColor(activeFilePath)
-      : "#9BA3C0";
+      : "#8b949e";
 
   const workerLabel =
     activeMode === "sql"
@@ -49,7 +49,7 @@ export function StatusBar() {
       : "Isolated server worker";
 
   return (
-    <footer className="h-[26px] bg-[#272D42] border-t border-[#343B55] px-3.5 text-[11px] font-mono text-[#9BA3C0] flex items-center justify-between select-none shrink-0">
+    <footer className="h-[26px] bg-[#181c24] border-t border-[#232834] px-3.5 text-[11px] font-mono text-[#8b949e] flex items-center justify-between select-none shrink-0">
       <div className="flex items-center gap-4">
         <span>
           Ln {cursorPosition.line}, Col {cursorPosition.column}
