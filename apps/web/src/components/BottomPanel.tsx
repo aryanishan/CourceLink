@@ -56,6 +56,8 @@ export function BottomPanel() {
     debugStepOut,
     debugRestart,
     stopExecution,
+    isRunningCode,
+    activeJobId,
     terminalSessions,
     activeTerminalId,
     terminalSplitOpen,
@@ -65,6 +67,7 @@ export function BottomPanel() {
     closeTerminalSession,
     clearActiveTerminal,
     runTerminalCommand,
+    sendLiveStdin,
     bottomTabSql,
     setBottomTabSql,
     sqlResult,
@@ -179,7 +182,8 @@ export function BottomPanel() {
 
   const activeBps = activeFilePath ? breakpoints[activeFilePath] || [] : [];
   const activeTerm = terminalSessions.find((t) => t.id === activeTerminalId) || terminalSessions[0];
-  const projLabel = activeProject?.name || localFolderName || "workspace";
+  const projLabel = activeProject?.name || localFolderName || "Workspace";
+  const isWaitingInput = Boolean(activeJobId && (isRunningCode || activeTerm?.isBusy));
 
   return (
     <section
@@ -516,10 +520,13 @@ export function BottomPanel() {
                 activeTerminalId={activeTerminalId}
                 terminalSplitOpen={terminalSplitOpen}
                 maximized={maximized}
+                isWaitingInput={isWaitingInput}
                 projLabel={projLabel}
                 execStatus={execStatus}
                 stdout={stdout}
                 onRunCommand={(cmd) => void runTerminalCommand(cmd)}
+                onSendStdin={(line, eof) => void sendLiveStdin(line, eof)}
+                onStop={() => void stopExecution()}
                 onCreateSession={createTerminalSession}
                 onSelectSession={selectTerminalSession}
                 onCloseSession={closeTerminalSession}
@@ -749,10 +756,13 @@ export function BottomPanel() {
                 activeTerminalId={activeTerminalId}
                 terminalSplitOpen={terminalSplitOpen}
                 maximized={maximized}
+                isWaitingInput={isWaitingInput}
                 projLabel={projLabel}
                 execStatus={execStatus}
                 stdout={stdout}
                 onRunCommand={(cmd) => void runTerminalCommand(cmd)}
+                onSendStdin={(line, eof) => void sendLiveStdin(line, eof)}
+                onStop={() => void stopExecution()}
                 onCreateSession={createTerminalSession}
                 onSelectSession={selectTerminalSession}
                 onCloseSession={closeTerminalSession}
@@ -798,10 +808,13 @@ function InteractiveTerminalView({
   activeTerminalId,
   terminalSplitOpen,
   maximized,
+  isWaitingInput,
   projLabel,
   execStatus,
   stdout,
   onRunCommand,
+  onSendStdin,
+  onStop,
   onCreateSession,
   onSelectSession,
   onCloseSession,
@@ -826,10 +839,13 @@ function InteractiveTerminalView({
   activeTerminalId: string;
   terminalSplitOpen: boolean;
   maximized: boolean;
+  isWaitingInput: boolean;
   projLabel: string;
   execStatus: string;
   stdout: string;
   onRunCommand: (cmd: string) => void;
+  onSendStdin: (line: string, eof?: boolean) => void;
+  onStop: () => void;
   onCreateSession: (shell?: "powershell" | "cmd") => void;
   onSelectSession: (id: string) => void;
   onCloseSession: (id: string) => void;
@@ -848,11 +864,18 @@ function InteractiveTerminalView({
     }
   }, [activeTerm?.entries.length]);
 
+  useEffect(() => {
+    if (isWaitingInput) {
+      inputRef.current?.focus();
+    }
+  }, [isWaitingInput]);
+
   const locSuffix = activeTerm?.cwdRel ? `\\${activeTerm.cwdRel.replace(/\//g, "\\")}` : "";
-  const promptPrefix =
-    activeTerm?.shell === "cmd"
-      ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
-      : `PS CourceLink\\${projLabel}${locSuffix}>`;
+  const promptPrefix = isWaitingInput
+    ? "stdin >"
+    : activeTerm?.shell === "cmd"
+    ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
+    : `PS CourceLink\\${projLabel}${locSuffix}>`;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
@@ -860,6 +883,17 @@ function InteractiveTerminalView({
       onClear();
       return;
     }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !window.getSelection()?.toString() && isWaitingInput) {
+      e.preventDefault();
+      onStop();
+      return;
+    }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && isWaitingInput) {
+      e.preventDefault();
+      onSendStdin("", true);
+      return;
+    }
+    if (isWaitingInput) return;
     const hist = activeTerm?.history || [];
     if (e.key === "ArrowUp" && hist.length > 0) {
       e.preventDefault();
@@ -915,11 +949,21 @@ function InteractiveTerminalView({
               const val = input;
               setInput("");
               setHistIdx(-1);
-              onRunCommand(val);
+              if (isWaitingInput) {
+                onSendStdin(val, false);
+              } else {
+                onRunCommand(val);
+              }
             }}
             className="mt-1.5 pt-1.5 border-t border-[#232834]/70 flex items-center gap-2 shrink-0"
           >
-            <span className="text-[#F2B441] shrink-0 select-none">{promptPrefix}</span>
+            <span
+              className={`shrink-0 select-none ${
+                isWaitingInput ? "text-[#72D690] font-semibold" : "text-[#F2B441]"
+              }`}
+            >
+              {promptPrefix}
+            </span>
             <input
               ref={inputRef}
               type="text"
@@ -927,11 +971,15 @@ function InteractiveTerminalView({
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
-              placeholder="Run powershell/cmd commands (python main.py, g++ main.cpp, dir, cmd...)"
+              placeholder={
+                isWaitingInput
+                  ? "Type program input and press Enter (Ctrl+D for EOF, Ctrl+C to stop)..."
+                  : "Run powershell/cmd commands (python main.py, g++ main.cpp, dir, cmd...)"
+              }
               className="flex-1 bg-transparent text-[#f0f2f5] placeholder-[#8b949e]/45 focus:outline-none"
             />
-            {activeTerm?.isBusy && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F2B441] shrink-0" />
+            {(activeTerm?.isBusy || isWaitingInput) && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#72D690] shrink-0" />
             )}
           </form>
         </div>
