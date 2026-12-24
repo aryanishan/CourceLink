@@ -2,8 +2,9 @@
 
 import React, { useState } from "react";
 import { Pencil, Plus, Trash2 } from "lucide-react";
+import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { detectLanguageClient } from "@/lib/languageRegistry";
-import { getExtColor, getExtLabel } from "@/lib/mockData";
+import { getExtColor } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function FileExplorer() {
@@ -96,8 +97,6 @@ export function FileExplorer() {
         )}
         {files.map((f) => {
           const active = f.path === activeFilePath;
-          const extLabel = getExtLabel(f.path);
-          const extColor = getExtColor(f.path);
 
           if (renamingPath === f.path) {
             return (
@@ -126,13 +125,8 @@ export function FileExplorer() {
                 active ? "bg-[#181c24] text-[#f0f2f5]" : "text-[#8b949e] hover:bg-[#181c24]/60 hover:text-[#f0f2f5]"
               }`}
             >
-              <div className="flex items-center gap-2.5 min-w-0">
-                <span
-                  className="w-[34px] h-[18px] rounded-[4px] font-mono text-[10px] font-semibold text-[#0a0c10] flex items-center justify-center shrink-0"
-                  style={{ backgroundColor: extColor }}
-                >
-                  {extLabel}
-                </span>
+              <div className="flex items-center gap-2 min-w-0">
+                <FileTypeIcon filename={f.path} />
                 <span className="font-mono text-[12.5px] truncate">{f.path}</span>
                 {f.dirty && <span className="w-1.5 h-1.5 rounded-full bg-[#F2B441] shrink-0" />}
               </div>
