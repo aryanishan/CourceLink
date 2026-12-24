@@ -60,6 +60,8 @@ func (s *Server) Handler() http.Handler {
 	// Protected API Routes
 	prot := http.NewServeMux()
 	prot.HandleFunc("GET /v1/me", s.handleMe)
+	prot.HandleFunc("PATCH /v1/me", s.handleUpdateMe)
+	prot.HandleFunc("GET /v1/me/stats", s.handleMeStats)
 
 	// Projects & Files
 	prot.HandleFunc("GET /v1/projects", s.handleListProjects)
@@ -69,6 +71,7 @@ func (s *Server) Handler() http.Handler {
 	prot.HandleFunc("DELETE /v1/projects/{id}", s.handleDeleteProject)
 
 	prot.HandleFunc("GET /v1/projects/{id}/files", s.handleListFiles)
+	prot.HandleFunc("POST /v1/projects/{id}/files/rename", s.handleRenameFile)
 	prot.HandleFunc("PUT /v1/projects/{id}/files/{path...}", s.handlePutFile)
 	prot.HandleFunc("GET /v1/projects/{id}/files/{path...}", s.handleGetFile)
 	prot.HandleFunc("DELETE /v1/projects/{id}/files/{path...}", s.handleDeleteFile)
@@ -322,6 +325,33 @@ func (s *Server) handleMe(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"user": u})
 }
 
+func (s *Server) handleUpdateMe(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	var body struct {
+		Name string `json:"name"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil || strings.TrimSpace(body.Name) == "" {
+		writeErr(w, http.StatusBadRequest, "non-empty name is required")
+		return
+	}
+	u, err := s.store.UpdateUserName(claims.UserID, body.Name)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"user": u})
+}
+
+func (s *Server) handleMeStats(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	stats, err := s.store.GetUserProfileStats(claims.UserID)
+	if err != nil {
+		writeErr(w, http.StatusInternalServerError, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"stats": stats})
+}
+
 // --- Projects & Files ---
 
 func (s *Server) handleListProjects(w http.ResponseWriter, r *http.Request) {
@@ -512,6 +542,35 @@ func (s *Server) handleDeleteFile(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "deleted"})
 }
 
+func (s *Server) handleRenameFile(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	p, err := s.store.GetProject(r.PathValue("id"), claims.UserID)
+	if err != nil {
+		writeErr(w, http.StatusNotFound, "project not found")
+		return
+	}
+	var body struct {
+		OldPath string `json:"old_path"`
+		NewPath string `json:"new_path"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid rename body")
+		return
+	}
+	allFiles, _ := s.store.ListProjectFiles(p.ID, false)
+	names := make([]string, 0, len(allFiles))
+	for _, af := range allFiles {
+		names = append(names, af.Path)
+	}
+	det := registry.DetectByFilename(body.NewPath, names)
+	renamed, err := s.store.RenameProjectFile(p.ID, body.OldPath, body.NewPath, det.Language.LanguageID)
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"file": renamed, "detection": det})
+}
+
 func (s *Server) handleImportFiles(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.CurrentUser(r)
 	var body struct {
@@ -573,9 +632,11 @@ func (s *Server) handleImportFiles(w http.ResponseWriter, r *http.Request) {
 func (s *Server) handleCreateExecution(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.CurrentUser(r)
 	var body struct {
-		ProjectID  string `json:"project_id"`
-		TargetPath string `json:"target_path"`
-		Stdin      string `json:"stdin"`
+		ProjectID   string `json:"project_id"`
+		TargetPath  string `json:"target_path"`
+		Stdin       string `json:"stdin"`
+		Mode        string `json:"mode"`
+		Breakpoints []int  `json:"breakpoints"`
 		// Optional inline files for local-folder workspaces without cloud persistence
 		InlineFiles []struct {
 			Path    string `json:"path"`
@@ -611,11 +672,13 @@ func (s *Server) handleCreateExecution(w http.ResponseWriter, r *http.Request) {
 	}
 
 	job, err := s.execMgr.Submit(execution.SubmitRequest{
-		UserID:     claims.UserID,
-		ProjectID:  body.ProjectID,
-		TargetPath: body.TargetPath,
-		Stdin:      body.Stdin,
-		Files:      files,
+		UserID:      claims.UserID,
+		ProjectID:   body.ProjectID,
+		TargetPath:  body.TargetPath,
+		Stdin:       body.Stdin,
+		Mode:        body.Mode,
+		Breakpoints: body.Breakpoints,
+		Files:       files,
 	})
 	if errors.Is(err, execution.ErrConcurrencyLimit) {
 		writeErr(w, http.StatusTooManyRequests, err.Error())
