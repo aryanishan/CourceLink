@@ -532,7 +532,6 @@ export function CodeEditorPane() {
           ) : (
             <div className="absolute inset-0">
               <Editor
-                key={editorModelPath}
                 path={editorModelPath}
                 height="100%"
                 theme={editorSettings.theme}
@@ -599,7 +598,6 @@ export function CodeEditorPane() {
             <div className="flex-1 min-h-0 relative">
               <div className="absolute inset-0">
                 <Editor
-                  key={`split-${secondSplitFile.path}`}
                   path={`split-${secondSplitFile.path}`}
                   height="100%"
                   theme={editorSettings.theme}
