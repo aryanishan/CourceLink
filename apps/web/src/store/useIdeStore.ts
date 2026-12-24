@@ -56,10 +56,22 @@ export type IdeModalType =
   | "feedback"
   | null;
 
+export type TerminalShell = "powershell" | "cmd";
+
 export interface TerminalEntry {
   id: string;
   text: string;
   kind: "input" | "output" | "error" | "info";
+}
+
+export interface TerminalSession {
+  id: string;
+  name: string;
+  shell: TerminalShell;
+  cwdRel: string;
+  entries: TerminalEntry[];
+  history: string[];
+  isBusy: boolean;
 }
 
 export interface QueryHistoryEntry {
@@ -139,6 +151,8 @@ interface IdeState {
   debugSummary: string | null;
   isDebugging: boolean;
   terminalEntries: TerminalEntry[];
+  terminalSessions: TerminalSession[];
+  activeTerminalId: string;
   terminalSplitOpen: boolean;
 
   // SQL Lab
@@ -198,6 +212,11 @@ interface IdeState {
   replaceInFiles: (findStr: string, replaceStr: string) => void;
   runTerminalCommand: (cmd: string) => Promise<void>;
   setTerminalSplitOpen: (open: boolean) => void;
+  createTerminalSession: (shell?: TerminalShell) => void;
+  selectTerminalSession: (id: string) => void;
+  closeTerminalSession: (id: string) => void;
+  clearActiveTerminal: () => void;
+  appendToActiveTerminal: (text: string, kind?: TerminalEntry["kind"]) => void;
   runSelectedCode: (selectedText: string) => Promise<void>;
   loadProfileStats: () => Promise<void>;
   updateProfileName: (name: string) => Promise<void>;
@@ -311,10 +330,28 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   terminalEntries: [
     {
       id: "term-welcome",
-      text: "CourceLink Integrated Terminal — type 'help' for built-in commands.",
+      text: "CourceLink Integrated Terminal (PowerShell) — runs real commands inside your workspace.",
       kind: "info",
     },
   ],
+  terminalSessions: [
+    {
+      id: "term-1",
+      name: "powershell",
+      shell: "powershell",
+      cwdRel: "",
+      entries: [
+        {
+          id: "term-1-init",
+          text: "PS CourceLink> Terminal ready (PowerShell). Type 'cmd' for Command Prompt, or any command (e.g. python, g++, node, dir).",
+          kind: "info",
+        },
+      ],
+      history: [],
+      isBusy: false,
+    },
+  ],
+  activeTerminalId: "term-1",
   terminalSplitOpen: false,
 
   sqlEngine: "pglite",
@@ -576,73 +613,195 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       ideNotice: `Replaced ${count} occurrence(s) of "${findStr}".`,
     }));
   },
+  createTerminalSession: (shell = "powershell") => {
+    const id = `term-${safeUuid().slice(0, 8)}`;
+    const session: TerminalSession = {
+      id,
+      name: shell,
+      shell,
+      cwdRel: "",
+      entries: [
+        {
+          id: `${id}-init`,
+          text:
+            shell === "cmd"
+              ? "Microsoft Windows [Command Prompt] — scoped to CourceLink workspace."
+              : "Windows PowerShell — scoped to CourceLink workspace.",
+          kind: "info",
+        },
+      ],
+      history: [],
+      isBusy: false,
+    };
+    set((s) => ({
+      terminalSessions: [...s.terminalSessions, session],
+      activeTerminalId: id,
+      terminalEntries: session.entries,
+      bottomTabCode: "terminal",
+      bottomTabSql: "terminal",
+      bottomCollapsed: false,
+    }));
+  },
+  selectTerminalSession: (id) => {
+    const found = get().terminalSessions.find((t) => t.id === id);
+    if (!found) return;
+    set({
+      activeTerminalId: id,
+      terminalEntries: found.entries,
+      bottomTabCode: "terminal",
+      bottomTabSql: "terminal",
+      bottomCollapsed: false,
+    });
+  },
+  closeTerminalSession: (id) => {
+    set((s) => {
+      if (s.terminalSessions.length <= 1) {
+        const resetSession: TerminalSession = {
+          ...s.terminalSessions[0],
+          entries: [],
+          cwdRel: "",
+        };
+        return {
+          terminalSessions: [resetSession],
+          activeTerminalId: resetSession.id,
+          terminalEntries: [],
+        };
+      }
+      const next = s.terminalSessions.filter((t) => t.id !== id);
+      const nextActive = s.activeTerminalId === id ? next[next.length - 1] : next.find((t) => t.id === s.activeTerminalId) || next[0];
+      return {
+        terminalSessions: next,
+        activeTerminalId: nextActive.id,
+        terminalEntries: nextActive.entries,
+      };
+    });
+  },
+  clearActiveTerminal: () => {
+    set((s) => {
+      const updated = s.terminalSessions.map((t) =>
+        t.id === s.activeTerminalId ? { ...t, entries: [] } : t
+      );
+      return { terminalSessions: updated, terminalEntries: [] };
+    });
+  },
+  appendToActiveTerminal: (text, kind = "output") => {
+    if (!text) return;
+    const entry: TerminalEntry = { id: safeUuid(), text, kind };
+    set((s) => {
+      const updated = s.terminalSessions.map((t) =>
+        t.id === s.activeTerminalId
+          ? { ...t, entries: [...t.entries, entry].slice(-300) }
+          : t
+      );
+      const active = updated.find((t) => t.id === s.activeTerminalId);
+      return {
+        terminalSessions: updated,
+        terminalEntries: active?.entries || s.terminalEntries,
+      };
+    });
+  },
   runTerminalCommand: async (rawCmd) => {
     const cmd = rawCmd.trim();
     if (!cmd) return;
-    const append = (text: string, kind: TerminalEntry["kind"] = "output") =>
-      set((s) => ({
-        terminalEntries: [...s.terminalEntries, { id: safeUuid(), text, kind }].slice(-200),
-        bottomTabCode: "terminal",
-        bottomCollapsed: false,
-      }));
-    append(`PS courcelink> ${cmd}`, "input");
+    const {
+      activeTerminalId,
+      terminalSessions,
+      activeProject,
+      localFolderName,
+      files,
+      appendToActiveTerminal,
+      clearActiveTerminal,
+    } = get();
+    const sess = terminalSessions.find((t) => t.id === activeTerminalId) || terminalSessions[0];
+    if (!sess) return;
+
+    const projLabel = activeProject?.name || localFolderName || "workspace";
+    const locSuffix = sess.cwdRel ? `\\${sess.cwdRel.replace(/\//g, "\\")}` : "";
+    const promptPrefix =
+      sess.shell === "cmd"
+        ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
+        : `PS CourceLink\\${projLabel}${locSuffix}>`;
+
+    appendToActiveTerminal(`${promptPrefix} ${cmd}`, "input");
+
+    // Save in command history
+    set((s) => ({
+      terminalSessions: s.terminalSessions.map((t) =>
+        t.id === sess.id ? { ...t, history: [...t.history, cmd].slice(-100) } : t
+      ),
+      bottomTabCode: "terminal",
+      bottomTabSql: "terminal",
+      bottomCollapsed: false,
+    }));
+
     const parts = cmd.split(/\s+/);
     const op = parts[0].toLowerCase();
     const arg = parts.slice(1).join(" ");
+
     if (op === "clear" || op === "cls") {
-      set({ terminalEntries: [] });
+      clearActiveTerminal();
       return;
     }
-    if (op === "help") {
-      append("Commands: help, ls, pwd, cat <file>, run <file>, run-code [file], debug [file], clear, env, ver", "info");
+    if (op === "cmd" && parts.length === 1) {
+      set((s) => ({
+        terminalSessions: s.terminalSessions.map((t) =>
+          t.id === sess.id ? { ...t, shell: "cmd", name: "cmd" } : t
+        ),
+      }));
+      appendToActiveTerminal("Switched shell to Command Prompt (cmd).", "info");
       return;
     }
-    if (op === "pwd") {
-      append(`/workspace/${get().activeProject?.name || get().localFolderName || "courcelink"}`, "output");
+    if ((op === "powershell" || op === "pwsh") && parts.length === 1) {
+      set((s) => ({
+        terminalSessions: s.terminalSessions.map((t) =>
+          t.id === sess.id ? { ...t, shell: "powershell", name: "powershell" } : t
+        ),
+      }));
+      appendToActiveTerminal("Switched shell to Windows PowerShell.", "info");
       return;
     }
-    if (op === "ls" || op === "dir") {
-      append(get().files.map((f) => f.path).join("  ") || "(empty workspace)", "output");
+    if (op === "run" || op === "run-code" || op === "debug") {
+      if (arg && files.some((f) => f.path === arg)) get().selectFile(arg);
+      if (op === "debug") {
+        await get().debugActiveFile();
+      } else {
+        await get().runActiveFile(op === "run-code" ? "run_code" : "run_extension");
+      }
       return;
     }
-    if (op === "ver" || op === "version") {
-      append("CourceLink Studio 2.0 • Registry 2026.12.1", "info");
-      return;
+
+    // Execute real shell command on the backend workspace
+    set((s) => ({
+      terminalSessions: s.terminalSessions.map((t) =>
+        t.id === sess.id ? { ...t, isBusy: true } : t
+      ),
+    }));
+    try {
+      const { result } = await api.execTerminal(
+        activeProject?.id || "default",
+        sess.shell,
+        sess.cwdRel,
+        cmd,
+        files.map((f) => ({ path: f.path, content: f.content }))
+      );
+      if (result.stdout) appendToActiveTerminal(result.stdout.replace(/\r?\n$/, ""), "output");
+      if (result.stderr) appendToActiveTerminal(result.stderr.replace(/\r?\n$/, ""), "error");
+      set((s) => ({
+        terminalSessions: s.terminalSessions.map((t) =>
+          t.id === sess.id ? { ...t, cwdRel: result.cwd_rel, isBusy: false } : t
+        ),
+      }));
+    } catch (e) {
+      appendToActiveTerminal(
+        e instanceof Error ? e.message : "Failed to run terminal command.",
+        "error"
+      );
+      set((s) => ({
+        terminalSessions: s.terminalSessions.map((t) =>
+          t.id === sess.id ? { ...t, isBusy: false } : t
+        ),
+      }));
     }
-    if (op === "env") {
-      append(`WORKSPACE=${get().workspaceMode.toUpperCase()}  RUN_MODE=${get().runMode}  AUTOSAVE=${get().autoSaveEnabled}`, "output");
-      return;
-    }
-    if (op === "cat" && arg) {
-      const f = get().files.find((x) => x.path === arg);
-      append(f ? f.content : `cat: ${arg}: No such file`, f ? "output" : "error");
-      return;
-    }
-    if (op === "run") {
-      if (arg && get().files.some((f) => f.path === arg)) get().selectFile(arg);
-      await get().runActiveFile("run_extension");
-      const { stdout, stderr } = get();
-      if (stdout) append(stdout, "output");
-      if (stderr) append(stderr, "error");
-      set({ bottomTabCode: "terminal" });
-      return;
-    }
-    if (op === "run-code") {
-      if (arg && get().files.some((f) => f.path === arg)) get().selectFile(arg);
-      await get().runActiveFile("run_code");
-      const { stdout, stderr } = get();
-      if (stdout) append(stdout, "output");
-      if (stderr) append(stderr, "error");
-      set({ bottomTabCode: "terminal" });
-      return;
-    }
-    if (op === "debug") {
-      if (arg && get().files.some((f) => f.path === arg)) get().selectFile(arg);
-      await get().debugActiveFile();
-      append("Started line-by-line debugger (see Debug Console / Editor highlights).", "info");
-      return;
-    }
-    append(`Unknown command: ${op}. Type 'help' to list supported commands.`, "error");
   },
   runSelectedCode: async (selectedText) => {
     const trimmed = selectedText.trim();
@@ -1346,6 +1505,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     // Browser-native Web Worker execution for JS when preferred
     if (det.language.preferred_engine === "browser_worker" && det.language.language_id === "javascript") {
+      get().appendToActiveTerminal(`PS ${activeProject?.name || "workspace"}> node "${activeFilePath}"`, "input");
       set({
         isRunningCode: true,
         isDebugging: false,
@@ -1357,10 +1517,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         execCompletedOk: false,
         stdout: "",
         stderr: "",
-        bottomTabCode: "output",
+        bottomTabCode: "terminal",
         bottomCollapsed: false,
       });
       const res = await runJavaScriptInWorker(currentFile.content);
+      if (res.stdout) get().appendToActiveTerminal(res.stdout.replace(/\r?\n$/, ""), "output");
+      if (res.stderr) get().appendToActiveTerminal(res.stderr.replace(/\r?\n$/, ""), "error");
+      get().appendToActiveTerminal(
+        res.status === "completed"
+          ? `[Done] exited with code=0 in ${(res.durationMs / 1000).toFixed(2)}s`
+          : `[Failed] ${res.status}`,
+        "info"
+      );
       set({
         isRunningCode: false,
         execStatus: `${res.status} (${res.durationMs}ms)`,
@@ -1368,7 +1536,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         execCompletedOk: res.status === "completed",
         stdout: res.stdout,
         stderr: res.stderr,
-        bottomTabCode: res.status !== "completed" && res.stderr ? "errors" : "output",
+        bottomTabCode: "terminal",
       });
       return;
     }
@@ -1378,6 +1546,25 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       activeEventSource.close();
       activeEventSource = null;
     }
+
+    const runShellPreview =
+      det.language.language_id === "cpp"
+        ? `g++ -std=c++20 -O2 "${activeFilePath}" -o app_out.exe; .\\app_out.exe`
+        : det.language.language_id === "c"
+        ? `gcc -std=c17 -O2 "${activeFilePath}" -o app_out.exe; .\\app_out.exe`
+        : det.language.language_id === "python"
+        ? `python -I "${activeFilePath}"`
+        : det.language.language_id === "java"
+        ? `javac "${activeFilePath}"; java ${activeFilePath.replace(/\.java$/i, "")}`
+        : det.language.language_id === "go"
+        ? `go run "${activeFilePath}"`
+        : det.language.language_id === "typescript"
+        ? `node --experimental-strip-types "${activeFilePath}"`
+        : det.language.language_id === "javascript"
+        ? `node "${activeFilePath}"`
+        : `run "${activeFilePath}"`;
+
+    get().appendToActiveTerminal(`PS ${activeProject?.name || "workspace"}> ${runShellPreview}`, "input");
 
     set({
       isRunningCode: true,
@@ -1390,7 +1577,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       execCompletedOk: false,
       stdout: "",
       stderr: "",
-      bottomTabCode: "output",
+      bottomTabCode: "terminal",
+      bottomTabSql: "terminal",
       bottomCollapsed: false,
     });
 
@@ -1416,20 +1604,28 @@ export const useIdeStore = create<IdeState>((set, get) => ({
             set({ execStatus: ev.status || "running" });
           } else if (ev.type === "stdout") {
             set((s) => ({ stdout: s.stdout + ev.payload }));
+            get().appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "output");
           } else if (ev.type === "stderr") {
             set((s) => ({ stderr: s.stderr + ev.payload }));
+            get().appendToActiveTerminal(ev.payload.replace(/\r?\n$/, ""), "error");
           } else if (ev.type === "done") {
             const msMatch = /(\d+)ms/.exec(ev.payload);
             const sec = msMatch ? (Number(msMatch[1]) / 1000).toFixed(2) : null;
             const ok = ev.status === "completed" || ev.payload.includes("completed");
-            set((s) => ({
+            get().appendToActiveTerminal(
+              ok
+                ? `[Done] exited with code=0 in ${sec ?? "0.00"}s`
+                : `[Failed] ${ev.payload}`,
+              "info"
+            );
+            set({
               isRunningCode: false,
               execStatus: ev.payload,
               execDurationSec: sec,
               execCompletedOk: ok,
               activeJobId: null,
-              bottomTabCode: !ok && s.stderr ? "errors" : s.bottomTabCode,
-            }));
+              bottomTabCode: "terminal",
+            });
             es.close();
             activeEventSource = null;
           }
@@ -1444,11 +1640,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         set({ isRunningCode: false });
       };
     } catch (e) {
+      const msg = e instanceof Error ? e.message : "Failed to submit execution job";
+      get().appendToActiveTerminal(msg, "error");
       set({
         isRunningCode: false,
         execStatus: "failed",
-        stderr: e instanceof Error ? e.message : "Failed to submit execution job",
-        bottomTabCode: "errors",
+        stderr: msg,
+        bottomTabCode: "terminal",
       });
     }
   },
