@@ -23,6 +23,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { formatSqlResultSetsAsAscii } from "@/lib/browserSqlEngines";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function BottomPanel() {
@@ -237,9 +238,14 @@ export function BottomPanel() {
         ) : (
           <div className="flex items-center gap-5 h-full overflow-x-auto">
             <PanelTab
+              active={bottomTabSql === "output"}
+              onClick={() => setBottomTabSql("output")}
+              label="Output"
+            />
+            <PanelTab
               active={bottomTabSql === "results"}
               onClick={() => setBottomTabSql("results")}
-              label={`Results${sqlResult ? ` (${sqlResult.row_count})` : ""}`}
+              label={`Results${sqlResult ? ` (${sqlResult.result_sets?.length ? `${sqlResult.result_sets.length} tables` : sqlResult.row_count})` : ""}`}
             />
             <PanelTab
               active={bottomTabSql === "messages"}
@@ -296,28 +302,38 @@ export function BottomPanel() {
               </button>
             </>
           ) : (
-            sqlResult &&
-            sqlResult.columns.length > 0 && (
-              <div className="flex items-center gap-1.5">
-                <span className="font-mono text-[11px] text-[#8b949e]">
-                  {sqlResult.row_count} rows • {sqlResult.duration_ms}ms
+            sqlResult && (
+              <div className="flex items-center gap-2">
+                <span className="font-mono text-[11px] flex items-center gap-1 text-[#72D690]">
+                  {sqlResult.status === "success" ? (
+                    <>
+                      <span>{sqlResult.duration_ms} ms</span>
+                      <CheckCircle2 className="w-3.5 h-3.5" />
+                    </>
+                  ) : (
+                    <span className="text-[#FF7A8A]">Error ({sqlResult.duration_ms} ms)</span>
+                  )}
                 </span>
-                <button
-                  type="button"
-                  onClick={() => void copyResultsJson()}
-                  title="Copy JSON"
-                  className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-                >
-                  <Copy className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={exportResultsCsv}
-                  title="Export CSV"
-                  className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-                >
-                  <Download className="w-3.5 h-3.5" />
-                </button>
+                {sqlResult.columns.length > 0 && (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void copyResultsJson()}
+                      title="Copy JSON"
+                      className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                    >
+                      <Copy className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={exportResultsCsv}
+                      title="Export CSV"
+                      className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                    >
+                      <Download className="w-3.5 h-3.5" />
+                    </button>
+                  </>
+                )}
               </div>
             )
           )}
@@ -551,15 +567,76 @@ export function BottomPanel() {
           </>
         ) : (
           <>
+            {bottomTabSql === "output" && (
+              <div className="p-3.5 font-mono text-[12.5px] leading-[19px] overflow-auto">
+                {!sqlResult ? (
+                  <div className="text-[#8b949e]">Run your SQL script (Ctrl+Enter or Run) to view formatted table output.</div>
+                ) : sqlResult.error ? (
+                  <pre className="text-[#FF7A8A] whitespace-pre-wrap">{sqlResult.error}</pre>
+                ) : (
+                  (() => {
+                    const ascii = formatSqlResultSetsAsAscii(sqlResult);
+                    return ascii ? (
+                      <pre className="text-[#f0f2f5] whitespace-pre overflow-x-auto">{ascii}</pre>
+                    ) : (
+                      <div className="space-y-1 text-[#72D690]">
+                        {sqlResult.messages.map((m, i) => (
+                          <div key={i}>{m}</div>
+                        ))}
+                      </div>
+                    );
+                  })()
+                )}
+              </div>
+            )}
+
             {bottomTabSql === "results" && (
               <div className="h-full flex flex-col">
-                {!sqlResult || sqlResult.columns.length === 0 ? (
+                {!sqlResult || (sqlResult.columns.length === 0 && !sqlResult.result_sets?.length) ? (
                   <div className="p-4 text-[13px] text-[#8b949e]">
                     {sqlResult?.error ? (
                       <span className="text-[#FF7A8A] font-mono">{sqlResult.error}</span>
                     ) : (
                       "Run a SELECT query or click a table row badge in Database Schema."
                     )}
+                  </div>
+                ) : sqlResult.result_sets && sqlResult.result_sets.length > 1 ? (
+                  <div className="flex-1 overflow-auto p-3 space-y-4">
+                    {sqlResult.result_sets.map((rs, rsIdx) => (
+                      <div key={rsIdx} className="border border-[#232834] rounded-[6px] overflow-x-auto">
+                        <div className="px-3 py-1 bg-[#11141a] border-b border-[#232834] text-[11px] font-mono text-[#8b949e]">
+                          Result #{rsIdx + 1} ({rs.row_count} row{rs.row_count === 1 ? "" : "s"})
+                        </div>
+                        <table className="w-full text-left border-collapse text-[12px] font-mono">
+                          <thead className="bg-[#11141a] border-b border-[#232834]">
+                            <tr>
+                              <th className="px-3 py-1.5 text-[#8b949e] font-normal w-10 border-r border-[#232834]">#</th>
+                              {rs.columns.map((col, idx) => (
+                                <th key={col + idx} className="px-3 py-1.5 text-[#f0f2f5] font-semibold border-r border-[#232834]">
+                                  {col}
+                                </th>
+                              ))}
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {rs.rows.map((row, rIdx) => (
+                              <tr key={rIdx} className="border-b border-[#232834]/60 hover:bg-[#11141a]">
+                                <td className="px-3 py-1 text-[#8b949e] border-r border-[#232834]/60">{rIdx + 1}</td>
+                                {row.map((cell, cIdx) => (
+                                  <td key={cIdx} className="px-3 py-1 text-[#f0f2f5] border-r border-[#232834]/60 max-w-xs truncate">
+                                    {cell === null ? (
+                                      <span className="px-1.5 py-0.5 rounded bg-[#181c24] text-[#8b949e] italic text-[10px]">NULL</span>
+                                    ) : (
+                                      String(cell)
+                                    )}
+                                  </td>
+                                ))}
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    ))}
                   </div>
                 ) : (
                   <>
