@@ -52,68 +52,64 @@ export function DatabaseExplorer() {
   };
 
   return (
-    <aside className="w-72 bg-[#0d1320] border-r border-slate-800 flex flex-col shrink-0 select-none">
-      {/* Header + Controls */}
-      <div className="p-3 border-b border-slate-800 space-y-2.5">
-        <div className="flex items-center justify-between">
-          <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-1.5">
-            <Database className="w-3.5 h-3.5 text-emerald-400" />
-            Database Explorer
-          </span>
-          <div className="flex items-center gap-1">
-            <button
-              type="button"
-              onClick={() => csvInputRef.current?.click()}
-              title="Import CSV as Table (PGlite / DuckDB)"
-              className="p-1 rounded hover:bg-slate-800 text-slate-300"
-            >
-              <Upload className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void resetSqlDatabase()}
-              title="Reset Database to Clean Seed State"
-              className="p-1 rounded hover:bg-slate-800 text-slate-300"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <input
-              ref={csvInputRef}
-              type="file"
-              accept=".csv"
-              onChange={(e) => void handleCsvUpload(e)}
-              className="hidden"
-            />
-          </div>
+    <div className="flex-1 flex flex-col min-h-0 select-none">
+      {/* Header */}
+      <div className="h-[35px] px-4 flex items-center justify-between text-[11px] font-normal tracking-wider text-[#bbbbbb] uppercase">
+        <span>SQL Explorer</span>
+        <div className="flex items-center gap-0.5">
+          <button
+            type="button"
+            onClick={() => csvInputRef.current?.click()}
+            title="Import CSV as Table (PGlite / DuckDB)"
+            className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
+          >
+            <Upload className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={() => void resetSqlDatabase()}
+            title="Reset Database to Clean Seed State"
+            className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
+          >
+            <RotateCcw className="w-3.5 h-3.5" />
+          </button>
+          <input
+            ref={csvInputRef}
+            type="file"
+            accept=".csv"
+            onChange={(e) => void handleCsvUpload(e)}
+            className="hidden"
+          />
         </div>
+      </div>
 
-        {/* Engine Selector (Section 6.1 & 6.2) */}
+      {/* Engine & Dataset Controls */}
+      <div className="px-3 py-2.5 border-y border-[#2b2b2b] space-y-2.5 bg-[#181818]">
         <div className="space-y-1">
-          <label className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-            SQL Engine
+          <label className="text-[10px] font-semibold text-[#858585] uppercase tracking-wider">
+            Database Engine
           </label>
           <select
             value={sqlEngine}
             disabled={sqlEngineLoading}
             onChange={(e) => void setSqlEngine(e.target.value as SQLEngineChoice)}
-            className="w-full px-2.5 py-1.5 rounded-md bg-[#161f30] border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+            className="w-full px-2 py-1 bg-[#2a2a2a] border border-[#3c3c3c] text-[12px] text-[#cccccc] focus:outline-none focus:border-[#0078d4]"
           >
             <option value="pglite">PostgreSQL (PGlite WASM)</option>
-            <option value="sqlite">SQLite (Isolated Server Session)</option>
+            <option value="sqlite">SQLite (Isolated Server)</option>
             <option value="duckdb">DuckDB (WASM Analytics)</option>
           </select>
         </div>
 
-        {/* Curated Dataset Selector */}
         <div className="space-y-1">
-          <label className="text-[10px] font-medium text-slate-400 uppercase tracking-wider">
-            Curated Dataset
+          <label className="text-[10px] font-semibold text-[#858585] uppercase tracking-wider">
+            Dataset
           </label>
           <select
             value={selectedDatasetId}
             disabled={sqlEngineLoading}
             onChange={(e) => void setDatasetId(e.target.value)}
-            className="w-full px-2.5 py-1.5 rounded-md bg-[#161f30] border border-slate-700 text-xs text-slate-100 focus:outline-none focus:border-emerald-500"
+            className="w-full px-2 py-1 bg-[#2a2a2a] border border-[#3c3c3c] text-[12px] text-[#cccccc] focus:outline-none focus:border-[#0078d4]"
           >
             {datasets.map((ds) => (
               <option key={ds.info.id} value={ds.info.id}>
@@ -124,77 +120,76 @@ export function DatabaseExplorer() {
         </div>
 
         <div className="flex items-center justify-between text-[11px]">
-          <span className="text-slate-400">Session status</span>
+          <span className="text-[#858585] flex items-center gap-1">
+            <Database className="w-3 h-3" /> Connection
+          </span>
           {sqlEngineLoading ? (
-            <span className="inline-flex items-center gap-1 text-amber-300">
-              <Loader2 className="w-3 h-3 animate-spin" /> Initializing...
+            <span className="inline-flex items-center gap-1 text-[#cca700]">
+              <Loader2 className="w-3 h-3 animate-spin" /> Loading...
             </span>
           ) : sqlEngineReady ? (
-            <span className="inline-flex items-center gap-1 text-emerald-400">
-              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" /> Connected
+            <span className="inline-flex items-center gap-1 text-[#89d185]">
+              <span className="w-1.5 h-1.5 rounded-full bg-[#89d185]" /> Connected
             </span>
           ) : (
-            <span className="text-slate-500">Disconnected</span>
+            <span className="text-[#858585]">Disconnected</span>
           )}
         </div>
 
         {importError && (
-          <div className="p-2 rounded bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
+          <div className="p-2 bg-[#5a1d1d] border border-[#be1100] text-[11px] text-[#f48771]">
             {importError}
           </div>
         )}
       </div>
 
       {/* Schema Tree */}
-      <div className="flex-1 overflow-y-auto p-2 space-y-1">
+      <div className="flex-1 overflow-y-auto py-1">
         {sqlSchema.length === 0 ? (
-          <div className="text-xs text-slate-500 text-center py-6">
-            {sqlEngineLoading ? "Loading schema..." : "No tables in session yet."}
+          <div className="text-[12px] text-[#858585] text-center py-6 px-3">
+            {sqlEngineLoading ? "Loading schema..." : "No tables in session."}
           </div>
         ) : (
           sqlSchema.map((tbl) => {
             const isOpen = expanded[tbl.table_name] ?? true;
             return (
-              <div key={tbl.table_name} className="rounded-lg border border-slate-800/80 bg-[#111827]/60">
-                <div className="flex items-center justify-between px-2 py-1.5 hover:bg-slate-800/50 rounded-t-lg">
+              <div key={tbl.table_name}>
+                <div className="h-[24px] px-2 flex items-center justify-between hover:bg-[#2a2d2e]">
                   <button
                     type="button"
                     onClick={() => toggleTable(tbl.table_name)}
-                    className="flex items-center gap-1.5 text-xs font-medium text-slate-200 min-w-0"
+                    className="flex items-center gap-1.5 text-[12px] text-[#cccccc] min-w-0"
                   >
                     {isOpen ? (
-                      <ChevronDown className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <ChevronDown className="w-3.5 h-3.5 text-[#858585] shrink-0" />
                     ) : (
-                      <ChevronRight className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                      <ChevronRight className="w-3.5 h-3.5 text-[#858585] shrink-0" />
                     )}
-                    <Table2 className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                    <Table2 className="w-3.5 h-3.5 text-[#4ec9b0] shrink-0" />
                     <span className="truncate font-mono">{tbl.table_name}</span>
                   </button>
                   <button
                     type="button"
                     onClick={() => void previewSqlTable(tbl.table_name)}
                     title="Preview top 25 rows"
-                    className="text-[10px] px-1.5 py-0.5 rounded bg-slate-800 hover:bg-emerald-500/20 hover:text-emerald-300 text-slate-400"
+                    className="text-[10px] px-1.5 py-0.5 rounded bg-[#2a2a2a] hover:bg-[#04395e] text-[#cccccc]"
                   >
-                    {tbl.row_count} rows
+                    {tbl.row_count}
                   </button>
                 </div>
 
                 {isOpen && (
-                  <div className="px-2 pb-1.5 pt-0.5 space-y-0.5 border-t border-slate-800/50">
+                  <div className="pb-1">
                     {tbl.columns.map((col) => (
                       <div
                         key={col.name}
-                        className="flex items-center justify-between pl-4 pr-1 py-0.5 text-[11px] font-mono"
+                        className="h-[20px] pl-7 pr-2 flex items-center justify-between text-[11px] font-mono hover:bg-[#2a2d2e]"
                       >
-                        <span className="flex items-center gap-1 text-slate-300 truncate">
-                          {col.primary_key && <KeyRound className="w-2.5 h-2.5 text-amber-400 shrink-0" />}
+                        <span className="flex items-center gap-1 text-[#cccccc] truncate">
+                          {col.primary_key && <KeyRound className="w-2.5 h-2.5 text-[#cca700] shrink-0" />}
                           {col.name}
                         </span>
-                        <span className="text-[10px] text-slate-500 shrink-0 ml-2">
-                          {col.type}
-                          {col.nullable ? "" : " NOT NULL"}
-                        </span>
+                        <span className="text-[10px] text-[#858585] shrink-0 ml-2">{col.type}</span>
                       </div>
                     ))}
                   </div>
@@ -204,6 +199,6 @@ export function DatabaseExplorer() {
           })
         )}
       </div>
-    </aside>
+    </div>
   );
 }
