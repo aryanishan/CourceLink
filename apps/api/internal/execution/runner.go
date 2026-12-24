@@ -52,11 +52,13 @@ func NewManager(cfg config.Config, st *store.Store) *Manager {
 }
 
 type SubmitRequest struct {
-	UserID     string
-	ProjectID  string
-	TargetPath string
-	Stdin      string
-	Files      []models.ProjectFile
+	UserID      string
+	ProjectID   string
+	TargetPath  string
+	Stdin       string
+	Mode        string // run | debug
+	Breakpoints []int
+	Files       []models.ProjectFile
 }
 
 var ErrConcurrencyLimit = errors.New("concurrent execution limit reached for user")
@@ -111,7 +113,7 @@ func (m *Manager) Submit(req SubmitRequest) (models.ExecutionJob, error) {
 
 	aj.emit(StreamEvent{Type: "status", Status: "queued", Payload: fmt.Sprintf("Resolved runtime: %s (%s)", detected.Language.RuntimeID, detected.Language.RuntimeVersion)})
 
-	go m.runIsolated(ctx, aj, detected.Language, req.Files, req.Stdin)
+	go m.runIsolated(ctx, aj, detected.Language, req.Files, req.Stdin, req.Mode, req.Breakpoints)
 	return job, nil
 }
 
@@ -186,7 +188,7 @@ func (aj *activeJob) emit(ev StreamEvent) {
 	}
 }
 
-func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.LanguageSpec, files []models.ProjectFile, stdinData string) {
+func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.LanguageSpec, files []models.ProjectFile, stdinData, mode string, breakpoints []int) {
 	defer func() {
 		aj.cancel()
 		m.mu.Lock()
@@ -239,10 +241,20 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	targetAbs := filepath.Join(workDir, filepath.FromSlash(targetClean))
 
 	// Build compile/run steps strictly from server allowlisted LanguageSpec
-	compileArgs, runCmd, err := buildCommandSpec(lang.LanguageID, workDir, targetAbs)
+	debugMode := strings.EqualFold(mode, "debug")
+	traceFile := filepath.Join(workDir, "_courcelink_trace.json")
+	compileArgs, runCmd, err := buildCommandSpec(lang.LanguageID, workDir, targetAbs, debugMode, breakpoints, traceFile)
 	if err != nil {
 		m.finishJob(aj, "failed", 1, start, "", err.Error())
 		return
+	}
+	if debugMode {
+		aj.emit(StreamEvent{
+			Type:   "debug",
+			Status: "attached",
+			Payload: fmt.Sprintf(`{"event":"session_start","language":%q,"breakpoints":%s}`,
+				lang.DisplayName, intsToJSON(breakpoints)),
+		})
 	}
 
 	var combinedStdout, combinedStderr bytes.Buffer
@@ -296,6 +308,12 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 		aj.emit(StreamEvent{Type: "stderr", Payload: stderrStr})
 	}
 
+	if debugMode {
+		if traceBytes, readErr := os.ReadFile(traceFile); readErr == nil && len(traceBytes) > 0 {
+			aj.emit(StreamEvent{Type: "debug", Status: "trace", Payload: string(traceBytes)})
+		}
+	}
+
 	if runErr != nil {
 		status, code := classifyExecErr(ctx, runErr)
 		if stderrStr == "" {
@@ -327,7 +345,7 @@ func (m *Manager) finishJob(aj *activeJob, status string, exitCode int, start ti
 	aj.emit(StreamEvent{Type: "done", Status: status, Payload: fmt.Sprintf("Finished (%s, exit=%d, %dms)", status, exitCode, dur)})
 }
 
-func buildCommandSpec(langID, workDir, targetAbs string) (compileCmd []string, runCmd []string, err error) {
+func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpoints []int, traceFile string) (compileCmd []string, runCmd []string, err error) {
 	binOut := filepath.Join(workDir, "app_out")
 	if os.PathSeparator == '\\' {
 		binOut += ".exe"
@@ -339,19 +357,41 @@ func buildCommandSpec(langID, workDir, targetAbs string) (compileCmd []string, r
 		if bin == "" {
 			return nil, nil, errors.New("managed Python runtime not available on host")
 		}
+		if debugMode {
+			wrapper := filepath.Join(workDir, "_courcelink_dbg.py")
+			if writeErr := writePythonDebugWrapper(wrapper, targetAbs, traceFile, breakpoints); writeErr == nil {
+				return nil, []string{bin, "-I", wrapper}, nil
+			}
+		}
 		return nil, []string{bin, "-I", targetAbs}, nil
 	case "cpp":
 		gpp := findFirstBinary("g++", "clang++")
 		if gpp == "" {
 			return nil, nil, errors.New("managed C++ compiler (g++/clang++) not available on host")
 		}
-		return []string{gpp, "-std=c++20", "-O2", "-Wall", targetAbs, "-o", binOut}, []string{binOut}, nil
+		opt := "-O2"
+		extra := []string{}
+		if debugMode {
+			opt = "-O0"
+			extra = append(extra, "-g")
+		}
+		args := append([]string{gpp, "-std=c++20", opt, "-Wall"}, extra...)
+		args = append(args, targetAbs, "-o", binOut)
+		return args, []string{binOut}, nil
 	case "c":
 		gcc := findFirstBinary("gcc", "clang")
 		if gcc == "" {
 			return nil, nil, errors.New("managed C compiler (gcc/clang) not available on host")
 		}
-		return []string{gcc, "-std=c17", "-O2", "-Wall", targetAbs, "-o", binOut}, []string{binOut}, nil
+		opt := "-O2"
+		extra := []string{}
+		if debugMode {
+			opt = "-O0"
+			extra = append(extra, "-g")
+		}
+		args := append([]string{gcc, "-std=c17", opt, "-Wall"}, extra...)
+		args = append(args, targetAbs, "-o", binOut)
+		return args, []string{binOut}, nil
 	case "java":
 		javac := findFirstBinary("javac")
 		java := findFirstBinary("java")
@@ -359,7 +399,12 @@ func buildCommandSpec(langID, workDir, targetAbs string) (compileCmd []string, r
 			return nil, nil, errors.New("managed JDK (javac/java) not available on host")
 		}
 		className := strings.TrimSuffix(filepath.Base(targetAbs), filepath.Ext(targetAbs))
-		return []string{javac, "-d", workDir, targetAbs}, []string{java, "-Xmx256m", "-cp", workDir, className}, nil
+		comp := []string{javac}
+		if debugMode {
+			comp = append(comp, "-g")
+		}
+		comp = append(comp, "-d", workDir, targetAbs)
+		return comp, []string{java, "-Xmx256m", "-cp", workDir, className}, nil
 	case "javascript":
 		node := findFirstBinary("node")
 		if node == "" {
@@ -473,4 +518,53 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 		return len(p), nil
 	}
 	return w.buf.Write(p)
+}
+
+func intsToJSON(nums []int) string {
+	if len(nums) == 0 {
+		return "[]"
+	}
+	parts := make([]string, len(nums))
+	for i, n := range nums {
+		parts[i] = fmt.Sprintf("%d", n)
+	}
+	return "[" + strings.Join(parts, ",") + "]"
+}
+
+func writePythonDebugWrapper(wrapperPath, targetAbs, traceFile string, breakpoints []int) error {
+	script := fmt.Sprintf(`import json, os, sys
+_TARGET = os.path.abspath(%q)
+_TRACE_OUT = %q
+_BPS = set(%s)
+_STEPS = []
+
+def _safe_repr(v):
+    try:
+        r = repr(v)
+        return r[:80] + ("..." if len(r) > 80 else "")
+    except Exception:
+        return "<unprintable>"
+
+def _tracer(frame, event, arg):
+    if event == "line" and os.path.abspath(frame.f_code.co_filename) == _TARGET:
+        ln = frame.f_lineno
+        if (not _BPS or ln in _BPS) and len(_STEPS) < 80:
+            locs = {k: _safe_repr(v) for k, v in frame.f_locals.items() if not k.startswith("__")}
+            _STEPS.append({"line": ln, "function": frame.f_code.co_name, "locals": locs, "hit_breakpoint": ln in _BPS})
+    return _tracer
+
+sys.settrace(_tracer)
+try:
+    with open(_TARGET, "r", encoding="utf-8") as _f:
+        _code = compile(_f.read(), _TARGET, "exec")
+    exec(_code, {"__name__": "__main__", "__file__": _TARGET})
+finally:
+    sys.settrace(None)
+    try:
+        with open(_TRACE_OUT, "w", encoding="utf-8") as _tf:
+            json.dump({"steps": _STEPS}, _tf)
+    except Exception:
+        pass
+`, targetAbs, traceFile, intsToJSON(breakpoints))
+	return os.WriteFile(wrapperPath, []byte(script), 0o644)
 }
