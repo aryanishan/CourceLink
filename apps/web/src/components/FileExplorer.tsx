@@ -73,6 +73,7 @@ export function FileExplorer() {
     createFile,
     deleteFile,
     openLocalFolder,
+    openLocalFolderFromInput,
     importFilesToProject,
     workspaceMode,
     localFolderName,
@@ -84,7 +85,9 @@ export function FileExplorer() {
   const [creating, setCreating] = useState(false);
   const [newFilename, setNewFilename] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
+  const [localInfo, setLocalInfo] = useState<string | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
+  const folderInputRef = useRef<HTMLInputElement>(null);
 
   const tree = useMemo(() => buildFileTree(files), [files]);
 
@@ -105,10 +108,32 @@ export function FileExplorer() {
 
   const handleOpenFolder = async () => {
     setLocalError(null);
+    setLocalInfo(null);
+    if (!supportsFileSystemAccess()) {
+      folderInputRef.current?.click();
+      return;
+    }
     try {
       await openLocalFolder();
     } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
       setLocalError(err instanceof Error ? err.message : "Could not open local folder");
+    }
+  };
+
+  const handleFolderInputChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const fileList = e.target.files;
+    if (!fileList || fileList.length === 0) return;
+    setLocalError(null);
+    try {
+      await openLocalFolderFromInput(fileList);
+      setLocalInfo(
+        "Loaded via browser folder fallback (2-way disk writes require localhost or HTTPS). Use Export ZIP or Cloud Sync to persist changes."
+      );
+    } catch (err) {
+      setLocalError(err instanceof Error ? err.message : "Could not read local folder");
+    } finally {
+      e.target.value = "";
     }
   };
 
@@ -217,13 +242,21 @@ export function FileExplorer() {
             onClick={() => void handleOpenFolder()}
             title={
               supportsFileSystemAccess()
-                ? "Open Local Folder"
-                : "Local folder picker unavailable; use ZIP import"
+                ? "Open Local Folder (2-way disk access)"
+                : "Open Local Folder (browser upload fallback on HTTP)"
             }
             className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
           >
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
+          <input
+            ref={folderInputRef}
+            type="file"
+            multiple
+            {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+            onChange={(e) => void handleFolderInputChange(e)}
+            className="hidden"
+          />
           <button
             type="button"
             onClick={() => zipInputRef.current?.click()}
@@ -245,6 +278,18 @@ export function FileExplorer() {
       {localError && (
         <div className="mx-2 mb-2 p-2 rounded bg-[#5a1d1d] border border-[#be1100] text-[11px] text-[#f48771]">
           {localError}
+        </div>
+      )}
+      {localInfo && (
+        <div className="mx-2 mb-2 p-2 rounded bg-[#1b2b3a] border border-[#0078d4] text-[11px] text-[#9cdcfe] flex items-start justify-between gap-2">
+          <span>{localInfo}</span>
+          <button
+            type="button"
+            onClick={() => setLocalInfo(null)}
+            className="text-[#9cdcfe] hover:text-white font-bold shrink-0"
+          >
+            ×
+          </button>
         </div>
       )}
 
