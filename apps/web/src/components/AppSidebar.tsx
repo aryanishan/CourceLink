@@ -2,6 +2,8 @@
 
 import React, { useState } from "react";
 import {
+  ChevronDown,
+  ChevronRight,
   Code2,
   Database,
   Home,
@@ -18,9 +20,10 @@ import { type ActiveScreen, useIdeStore } from "@/store/useIdeStore";
 
 interface AppSidebarProps {
   onOpenAuthModal?: (mode: "login" | "register") => void;
+  onJumpSection?: (sectionId: string) => void;
 }
 
-export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
+export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) {
   const {
     user,
     logout,
@@ -31,14 +34,14 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
   } = useIdeStore();
 
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    workspace: true,
+    sql: true,
+    guides: true,
+  });
 
-  const navItems: { id: ActiveScreen; label: string; icon: React.ReactNode }[] = [
-    { id: "home", label: "Home", icon: <Home className="w-4 h-4" /> },
-    { id: "editor", label: "Code Editor", icon: <Code2 className="w-4 h-4" /> },
-    { id: "sql", label: "SQL Lab", icon: <Database className="w-4 h-4" /> },
-    { id: "practice", label: "SQL Practice", icon: <Trophy className="w-4 h-4" /> },
-    { id: "profile", label: "Profile", icon: <UserIcon className="w-4 h-4" /> },
-  ];
+  const toggleGroup = (key: string) =>
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
 
   const handleNav = async (id: ActiveScreen) => {
     setMobileOpen(false);
@@ -46,6 +49,14 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
       await demoLogin();
     }
     setActiveScreen(id);
+  };
+
+  const handleAnchor = (sectionId: string) => {
+    setMobileOpen(false);
+    if (activeScreen !== "home") {
+      setActiveScreen("home");
+    }
+    onJumpSection?.(sectionId);
   };
 
   const initials = (user?.name || "YN")
@@ -56,64 +67,155 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
     .toUpperCase();
 
   const sidebarContent = (
-    <div className="h-full flex flex-col justify-between bg-[#1F2435] border-r border-[#343B55] select-none">
-      <div className="p-4 space-y-5">
-        {/* Brand */}
-        <button
-          type="button"
-          onClick={() => void handleNav("home")}
-          className="w-full flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
-        >
-          <CourceLinkLogo size={28} />
-          <div>
-            <div className="text-[15px] font-semibold text-[#E9EBF4] leading-tight">
-              CourceLink
+    <div className="h-full flex flex-col justify-between bg-[#0d1016] border-r border-[#232834] select-none">
+      <div className="flex-1 overflow-y-auto">
+        {/* Top Brand + Search */}
+        <div className="p-4 border-b border-[#232834] space-y-3.5">
+          <button
+            type="button"
+            onClick={() => void handleNav("home")}
+            className="w-full flex items-center gap-2.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
+          >
+            <CourceLinkLogo size={26} />
+            <div>
+              <div className="text-[15px] font-semibold text-[#f0f2f5] leading-tight">
+                CourceLink
+              </div>
+              <div className="text-[11px] text-[#8b949e]">Universal IDE + SQL</div>
             </div>
-            <div className="text-[11px] text-[#9BA3C0]">IDE + SQL Platform</div>
+          </button>
+
+          <button
+            type="button"
+            onClick={() => setCommandPaletteOpen(true)}
+            className="w-full h-[32px] px-2.5 rounded-[6px] bg-[#0a0c10] border border-[#232834] hover:border-[#F2B441]/60 text-[12px] text-[#8b949e] flex items-center justify-between transition"
+          >
+            <span className="flex items-center gap-2 truncate">
+              <Search className="w-3.5 h-3.5 shrink-0" />
+              <span className="truncate">Search</span>
+            </span>
+            <span className="font-mono text-[10px]">Ctrl K</span>
+          </button>
+        </div>
+
+        {/* VS Code Docs-style Collapsible Sections */}
+        <div className="p-3 space-y-3 text-[13px]">
+          <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[#8b949e]">
+            Platform
           </div>
-        </button>
 
-        {/* Search Trigger */}
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          className="w-full h-[34px] px-3 rounded-[6px] bg-[#171B28] border border-[#343B55] hover:border-[#4c567a] text-[12px] text-[#9BA3C0] flex items-center justify-between transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
-        >
-          <span className="flex items-center gap-2 truncate">
-            <Search className="w-3.5 h-3.5 shrink-0" />
-            <span className="truncate">Search files...</span>
-          </span>
-          <span className="font-mono text-[10px]">Ctrl K</span>
-        </button>
+          <button
+            type="button"
+            onClick={() => void handleNav("home")}
+            className={`w-full h-[32px] px-2.5 rounded-[6px] flex items-center gap-2.5 transition ${
+              activeScreen === "home"
+                ? "bg-[#181c24] text-[#f0f2f5] border-l-2 border-[#F2B441]"
+                : "text-[#8b949e] hover:text-[#f0f2f5] hover:bg-[#11141a]"
+            }`}
+          >
+            <Home className={`w-3.5 h-3.5 ${activeScreen === "home" ? "text-[#F2B441]" : ""}`} />
+            <span>Overview</span>
+          </button>
 
-        {/* Navigation Links */}
-        <nav className="space-y-1">
-          {navItems.map((item) => {
-            const active = activeScreen === item.id;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => void handleNav(item.id)}
-                className={`relative w-full h-[36px] px-3 rounded-[6px] flex items-center gap-2.5 text-[13.5px] font-medium transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] ${
-                  active
-                    ? "bg-[#272D42] text-[#E9EBF4]"
-                    : "text-[#9BA3C0] hover:bg-[#272D42]/60 hover:text-[#E9EBF4]"
-                }`}
-              >
-                {active && (
-                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[#F2B441]" />
+          {/* WORKSPACE */}
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleGroup("workspace")}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
+            >
+              <span>Workspace &amp; IDE</span>
+              {openGroups.workspace ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {openGroups.workspace && (
+              <div className="mt-0.5 space-y-0.5 pl-1">
+                <SidebarNavBtn
+                  active={activeScreen === "editor"}
+                  icon={<Code2 className="w-3.5 h-3.5" />}
+                  label="Code Editor"
+                  onClick={() => void handleNav("editor")}
+                />
+                {onJumpSection && (
+                  <>
+                    <SidebarAnchorBtn label="Create by extension" onClick={() => handleAnchor("name-file")} />
+                    <SidebarAnchorBtn label="Local & cloud sync" onClick={() => handleAnchor("ways-to-start")} />
+                    <SidebarAnchorBtn label="Recent projects" onClick={() => handleAnchor("recent-projects")} />
+                  </>
                 )}
-                <span className={active ? "text-[#F2B441]" : ""}>{item.icon}</span>
-                <span>{item.label}</span>
+              </div>
+            )}
+          </div>
+
+          {/* SQL & PRACTICE */}
+          <div>
+            <button
+              type="button"
+              onClick={() => toggleGroup("sql")}
+              className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
+            >
+              <span>SQL &amp; Practice</span>
+              {openGroups.sql ? (
+                <ChevronDown className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronRight className="w-3.5 h-3.5" />
+              )}
+            </button>
+            {openGroups.sql && (
+              <div className="mt-0.5 space-y-0.5 pl-1">
+                <SidebarNavBtn
+                  active={activeScreen === "sql"}
+                  icon={<Database className="w-3.5 h-3.5" />}
+                  label="SQL Lab"
+                  onClick={() => void handleNav("sql")}
+                />
+                <SidebarNavBtn
+                  active={activeScreen === "practice"}
+                  icon={<Trophy className="w-3.5 h-3.5" />}
+                  label="Practice Challenges"
+                  onClick={() => void handleNav("practice")}
+                />
+                <SidebarNavBtn
+                  active={activeScreen === "profile"}
+                  icon={<UserIcon className="w-3.5 h-3.5" />}
+                  label="Profile & Activity"
+                  onClick={() => void handleNav("profile")}
+                />
+              </div>
+            )}
+          </div>
+
+          {/* HIGHLIGHTS */}
+          {onJumpSection && (
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup("guides")}
+                className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
+              >
+                <span>Resources</span>
+                {openGroups.guides ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )}
               </button>
-            );
-          })}
-        </nav>
+              {openGroups.guides && (
+                <div className="mt-0.5 space-y-0.5 pl-1">
+                  <SidebarAnchorBtn label="Platform highlights" onClick={() => handleAnchor("highlights")} />
+                  <SidebarAnchorBtn label="Developer reviews" onClick={() => handleAnchor("reviews")} />
+                </div>
+              )}
+            </div>
+          )}
+        </div>
       </div>
 
-      {/* Bottom Account / Visitor CTA */}
-      <div className="p-3.5 border-t border-[#343B55] space-y-2.5">
+      {/* Bottom Account / Sign Up */}
+      <div className="p-3.5 border-t border-[#232834] space-y-2 bg-[#0a0c10]">
         {user ? (
           <div className="flex items-center justify-between gap-2">
             <button
@@ -121,36 +223,36 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
               onClick={() => void handleNav("profile")}
               className="flex items-center gap-2.5 min-w-0 text-left hover:opacity-90"
             >
-              <span className="w-[32px] h-[32px] rounded-full bg-[#B79CFF] text-[#171B28] text-[12px] font-semibold flex items-center justify-center shrink-0">
+              <span className="w-[30px] h-[30px] rounded-full bg-[#F2B441] text-[#0a0c10] text-[11px] font-bold flex items-center justify-center shrink-0">
                 {initials}
               </span>
               <div className="min-w-0">
-                <div className="text-[13px] font-medium text-[#E9EBF4] truncate">{user.name}</div>
-                <div className="text-[11px] text-[#9BA3C0] truncate">{user.email}</div>
+                <div className="text-[12.5px] font-medium text-[#f0f2f5] truncate">{user.name}</div>
+                <div className="text-[11px] text-[#8b949e] truncate">{user.email}</div>
               </div>
             </button>
             <button
               type="button"
               onClick={() => void logout()}
               title="Sign out"
-              className="p-1.5 rounded-[6px] hover:bg-[#272D42] text-[#9BA3C0] hover:text-[#FF7A8A]"
+              className="p-1.5 rounded-[6px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#ff7a8a]"
             >
               <LogOut className="w-4 h-4" />
             </button>
           </div>
         ) : (
-          <div className="space-y-2">
+          <div className="space-y-1.5">
             <button
               type="button"
               onClick={() => (onOpenAuthModal ? onOpenAuthModal("register") : void demoLogin())}
-              className="w-full py-2 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#171B28] text-[12.5px] font-semibold transition"
+              className="w-full py-1.5 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#FACC15] text-[#0a0c10] text-[12.5px] font-semibold transition"
             >
               Sign Up Free
             </button>
             <button
               type="button"
               onClick={() => (onOpenAuthModal ? onOpenAuthModal("login") : void demoLogin())}
-              className="w-full py-1.5 px-3 rounded-[6px] bg-[#272D42] hover:bg-[#313852] border border-[#343B55] text-[#E9EBF4] text-[12.5px] font-medium flex items-center justify-center gap-1.5 transition"
+              className="w-full py-1.5 px-3 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[#f0f2f5] text-[12.5px] font-medium flex items-center justify-center gap-1.5 transition"
             >
               <LogIn className="w-3.5 h-3.5" />
               Sign In
@@ -163,23 +265,21 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
 
   return (
     <>
-      {/* Desktop Left Sidebar */}
-      <aside className="hidden md:block w-[236px] shrink-0 h-full">{sidebarContent}</aside>
+      <aside className="hidden md:block w-[248px] shrink-0 h-full">{sidebarContent}</aside>
 
-      {/* Mobile Compact Header + Slide-Over Drawer */}
-      <div className="md:hidden fixed top-0 left-0 right-0 z-30 h-[52px] bg-[#1F2435] border-b border-[#343B55] px-4 flex items-center justify-between">
+      <div className="md:hidden fixed top-0 left-0 right-0 z-30 h-[52px] bg-[#0d1016] border-b border-[#232834] px-4 flex items-center justify-between">
         <button
           type="button"
           onClick={() => void handleNav("home")}
           className="flex items-center gap-2"
         >
           <CourceLinkLogo size={24} />
-          <span className="text-[15px] font-semibold text-[#E9EBF4]">CourceLink</span>
+          <span className="text-[15px] font-semibold text-[#f0f2f5]">CourceLink</span>
         </button>
         <button
           type="button"
           onClick={() => setMobileOpen(true)}
-          className="p-1.5 rounded-[6px] bg-[#272D42] border border-[#343B55] text-[#E9EBF4]"
+          className="p-1.5 rounded-[6px] bg-[#181c24] border border-[#232834] text-[#f0f2f5]"
           aria-label="Open navigation sidebar"
         >
           <Menu className="w-4 h-4" />
@@ -188,12 +288,12 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
 
       {mobileOpen && (
         <div className="md:hidden fixed inset-0 z-50 flex">
-          <div className="fixed inset-0 bg-black/55" onClick={() => setMobileOpen(false)} />
-          <div className="relative z-10 w-[250px] h-full">
+          <div className="fixed inset-0 bg-black/65" onClick={() => setMobileOpen(false)} />
+          <div className="relative z-10 w-[260px] h-full">
             <button
               type="button"
               onClick={() => setMobileOpen(false)}
-              className="absolute top-3 right-3 p-1 rounded-[6px] bg-[#272D42] text-[#9BA3C0]"
+              className="absolute top-3 right-3 p-1 rounded-[6px] bg-[#181c24] text-[#8b949e]"
               aria-label="Close navigation sidebar"
             >
               <X className="w-4 h-4" />
@@ -203,5 +303,44 @@ export function AppSidebar({ onOpenAuthModal }: AppSidebarProps) {
         </div>
       )}
     </>
+  );
+}
+
+function SidebarNavBtn({
+  active,
+  icon,
+  label,
+  onClick,
+}: {
+  active: boolean;
+  icon: React.ReactNode;
+  label: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full h-[30px] px-2.5 rounded-[6px] flex items-center gap-2 text-[13px] transition ${
+        active
+          ? "bg-[#181c24] text-[#f0f2f5] border-l-2 border-[#F2B441]"
+          : "text-[#8b949e] hover:text-[#f0f2f5] hover:bg-[#11141a]"
+      }`}
+    >
+      <span className={active ? "text-[#F2B441]" : ""}>{icon}</span>
+      <span className="truncate">{label}</span>
+    </button>
+  );
+}
+
+function SidebarAnchorBtn({ label, onClick }: { label: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className="w-full h-[28px] pl-7 pr-2 rounded-[6px] text-left text-[12.5px] text-[#8b949e] hover:text-[#F2B441] hover:bg-[#11141a] transition truncate"
+    >
+      {label}
+    </button>
   );
 }
