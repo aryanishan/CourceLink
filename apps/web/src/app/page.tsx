@@ -9,6 +9,7 @@ import { ChallengeBrowserModal } from "@/components/ChallengeBrowserModal";
 import { CodeEditorPane } from "@/components/CodeEditorPane";
 import { CommandPaletteModal } from "@/components/CommandPaletteModal";
 import { HomeScreen } from "@/components/HomeScreen";
+import { IdeModals } from "@/components/IdeModals";
 import { NewProjectModal } from "@/components/NewProjectModal";
 import { ProfileScreen } from "@/components/ProfileScreen";
 import { SideBar } from "@/components/SideBar";
@@ -79,6 +80,7 @@ export default function CourceLinkPage() {
       <NewProjectModal open={newProjectOpen} onClose={() => setNewProjectOpen(false)} />
       <ChallengeBrowserModal />
       <SyncConflictModal />
+      <IdeModals />
     </>
   );
 }
