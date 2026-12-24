@@ -239,6 +239,11 @@ export function BottomPanel() {
                 label={`Grader: ${lastAttempt.status.toUpperCase()}`}
               />
             )}
+            <PanelTab
+              active={bottomTabSql === "terminal"}
+              onClick={() => setBottomTabSql("terminal")}
+              label="Terminal"
+            />
           </div>
         )}
 
@@ -485,9 +490,9 @@ export function BottomPanel() {
             )}
 
             {bottomTabCode === "terminal" && (
-              <div className={`h-full flex ${terminalSplitOpen ? "divide-x divide-[#232834]" : ""}`}>
-                <div className="flex-1 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
-                  <div className="flex-1 overflow-y-auto space-y-1">
+              <div className={`h-full min-h-0 flex overflow-hidden ${terminalSplitOpen ? "divide-x divide-[#232834]" : ""}`}>
+                <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
+                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
                     {terminalEntries.map((entry) => (
                       <pre
                         key={entry.id}
@@ -512,11 +517,12 @@ export function BottomPanel() {
                       setTermInput("");
                       void runTerminalCommand(val);
                     }}
-                    className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2"
+                    className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2 shrink-0"
                   >
                     <span className="text-[#F2B441] shrink-0">PS courcelink&gt;</span>
                     <input
                       type="text"
+                      autoFocus
                       value={termInput}
                       onChange={(e) => setTermInput(e.target.value)}
                       placeholder="Type 'help', 'ls', 'run', 'run-code', 'debug', 'clear'..."
@@ -525,7 +531,7 @@ export function BottomPanel() {
                   </form>
                 </div>
                 {terminalSplitOpen && (
-                  <div className="flex-1 flex flex-col p-3 font-mono text-[12.5px] min-w-0 bg-[#0d1016]">
+                  <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0 bg-[#0d1016] overflow-y-auto">
                     <div className="text-[#6FA8FF] mb-2">Split Terminal Session #2</div>
                     <div className="text-[#8b949e] text-[12px]">
                       Active runtime: {execStatus || "ready"} • Stdout buffer: {stdout ? `${stdout.length} bytes` : "empty"}
@@ -748,6 +754,48 @@ export function BottomPanel() {
                     )}
                   </div>
                 </div>
+              </div>
+            )}
+
+            {bottomTabSql === "terminal" && (
+              <div className="h-full min-h-0 flex flex-col p-3 font-mono text-[12.5px] overflow-hidden">
+                <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
+                  {terminalEntries.map((entry) => (
+                    <pre
+                      key={entry.id}
+                      className={`whitespace-pre-wrap ${
+                        entry.kind === "input"
+                          ? "text-[#F2B441]"
+                          : entry.kind === "error"
+                          ? "text-[#FF7A8A]"
+                          : entry.kind === "info"
+                          ? "text-[#6FA8FF]"
+                          : "text-[#f0f2f5]"
+                      }`}
+                    >
+                      {entry.text}
+                    </pre>
+                  ))}
+                </div>
+                <form
+                  onSubmit={(e) => {
+                    e.preventDefault();
+                    const val = termInput;
+                    setTermInput("");
+                    void runTerminalCommand(val);
+                  }}
+                  className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2 shrink-0"
+                >
+                  <span className="text-[#F2B441] shrink-0">PS courcelink&gt;</span>
+                  <input
+                    type="text"
+                    autoFocus
+                    value={termInput}
+                    onChange={(e) => setTermInput(e.target.value)}
+                    placeholder="Type 'help', 'ls', 'run', 'run-code', 'debug', 'clear'..."
+                    className="flex-1 bg-transparent text-[#f0f2f5] focus:outline-none"
+                  />
+                </form>
               </div>
             )}
           </>
