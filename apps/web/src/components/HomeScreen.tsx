@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Bug, Code2, Database, Star, X } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CourceLinkLogo } from "@/components/CourceLinkLogo";
@@ -52,6 +52,11 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
   const [homeNotice, setHomeNotice] = useState<string | null>(null);
   const [bannerOpen, setBannerOpen] = useState(true);
   const [activeSection, setActiveSection] = useState("overview");
+  const [browserSupportsDirectFS, setBrowserSupportsDirectFS] = useState(false);
+
+  useEffect(() => {
+    setBrowserSupportsDirectFS(supportsFileSystemAccess());
+  }, []);
   const mainScrollRef = useRef<HTMLElement>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
   const folderInputRef = useRef<HTMLInputElement>(null);
@@ -156,8 +161,6 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
     await ensureSession();
     setActiveScreen(screen);
   };
-
-  const browserSupportsDirectFS = supportsFileSystemAccess();
 
   return (
     <div className="h-screen w-screen flex bg-[#0a0c10] text-[#f0f2f5] overflow-hidden">
