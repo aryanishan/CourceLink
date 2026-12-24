@@ -11,7 +11,7 @@ import {
   buildHtmlPreviewSrcDoc,
   runJavaScriptInWorker,
 } from "@/lib/browserRuntimes";
-import {
+import type {
   DuckDBBrowserEngine,
   PGliteBrowserEngine,
 } from "@/lib/browserSqlEngines";
@@ -1896,12 +1896,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       const seedSql = ds?.seed_sql || "";
 
       if (sqlEngine === "pglite") {
-        if (!pgliteSingleton) pgliteSingleton = new PGliteBrowserEngine();
+        if (!pgliteSingleton) {
+          const { PGliteBrowserEngine } = await import("@/lib/browserSqlEngines");
+          pgliteSingleton = new PGliteBrowserEngine();
+        }
         await pgliteSingleton.reset(seedSql);
         const schema = await pgliteSingleton.getSchema();
         set({ sqlSchema: schema, sqlEngineReady: true, sqlEngineLoading: false });
       } else if (sqlEngine === "duckdb") {
-        if (!duckdbSingleton) duckdbSingleton = new DuckDBBrowserEngine();
+        if (!duckdbSingleton) {
+          const { DuckDBBrowserEngine } = await import("@/lib/browserSqlEngines");
+          duckdbSingleton = new DuckDBBrowserEngine();
+        }
         await duckdbSingleton.reset(seedSql);
         const schema = await duckdbSingleton.getSchema();
         set({ sqlSchema: schema, sqlEngineReady: true, sqlEngineLoading: false });
