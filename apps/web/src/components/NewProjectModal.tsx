@@ -18,7 +18,7 @@ const TEMPLATES = [
 ];
 
 export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
-  const { createProject } = useIdeStore();
+  const { createProject, setActiveScreen } = useIdeStore();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const [template, setTemplate] = useState("polyglot");
@@ -33,6 +33,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
       await createProject(name.trim() || "New Project", description, template);
       setName("");
       setDescription("");
+      setActiveScreen(template === "sql" ? "sql" : "editor");
       onClose();
     } finally {
       setSubmitting(false);
@@ -40,17 +41,17 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
-      <div className="max-w-lg w-full bg-[#111827] border border-slate-800 rounded-2xl shadow-2xl overflow-hidden">
-        <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between">
+    <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+      <div className="max-w-lg w-full bg-[#1F2435] border border-[#343B55] rounded-[10px] overflow-hidden">
+        <div className="px-5 py-4 border-b border-[#343B55] flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <FolderPlus className="w-4 h-4 text-sky-400" />
-            <h2 className="text-sm font-semibold text-white">Create Cloud Workspace</h2>
+            <FolderPlus className="w-4 h-4 text-[#F2B441]" />
+            <h2 className="text-[15px] font-semibold text-[#E9EBF4]">New Cloud Project</h2>
           </div>
           <button
             type="button"
             onClick={onClose}
-            className="p-1 rounded hover:bg-slate-800 text-slate-400"
+            className="p-1 rounded-[6px] hover:bg-[#272D42] text-[#9BA3C0]"
           >
             <X className="w-4 h-4" />
           </button>
@@ -58,20 +59,20 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
 
         <form onSubmit={handleSubmit} className="p-5 space-y-4">
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">Workspace Name</label>
+            <label className="block text-[12px] font-medium text-[#9BA3C0] mb-1">Project Name</label>
             <input
               type="text"
               required
               autoFocus
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g. DSA Practice or Analytics Lab"
-              className="w-full px-3 py-2 rounded-lg bg-[#0b0f17] border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500"
+              placeholder="e.g. dsa-practice or sales-analysis"
+              className="w-full px-3 py-2 rounded-[6px] bg-[#171B28] border border-[#343B55] text-[13px] text-[#E9EBF4] focus:outline-none focus:border-[#F2B441]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-1">
+            <label className="block text-[12px] font-medium text-[#9BA3C0] mb-1">
               Description (optional)
             </label>
             <input
@@ -79,26 +80,26 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Algorithms, SQL exercises, or multi-file app"
-              className="w-full px-3 py-2 rounded-lg bg-[#0b0f17] border border-slate-700 text-sm text-white focus:outline-none focus:border-sky-500"
+              className="w-full px-3 py-2 rounded-[6px] bg-[#171B28] border border-[#343B55] text-[13px] text-[#E9EBF4] focus:outline-none focus:border-[#F2B441]"
             />
           </div>
 
           <div>
-            <label className="block text-xs font-medium text-slate-300 mb-2">Starter Template</label>
+            <label className="block text-[12px] font-medium text-[#9BA3C0] mb-2">Starter Template</label>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
               {TEMPLATES.map((t) => (
                 <button
                   key={t.id}
                   type="button"
                   onClick={() => setTemplate(t.id)}
-                  className={`p-2.5 rounded-xl border text-left transition ${
+                  className={`p-2.5 rounded-[8px] border text-left transition ${
                     template === t.id
-                      ? "bg-sky-500/15 border-sky-500/50 text-white"
-                      : "bg-[#0b0f17] border-slate-800 text-slate-300 hover:border-slate-700"
+                      ? "bg-[#272D42] border-[#F2B441] text-[#E9EBF4]"
+                      : "bg-[#171B28] border-[#343B55] text-[#9BA3C0] hover:text-[#E9EBF4]"
                   }`}
                 >
-                  <div className="text-xs font-semibold">{t.name}</div>
-                  <div className="text-[11px] text-slate-400">{t.desc}</div>
+                  <div className="text-[13px] font-semibold">{t.name}</div>
+                  <div className="text-[11px] text-[#9BA3C0]">{t.desc}</div>
                 </button>
               ))}
             </div>
@@ -108,16 +109,16 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
             <button
               type="button"
               onClick={onClose}
-              className="px-4 py-2 rounded-lg bg-slate-800 text-xs text-slate-300"
+              className="px-4 py-1.5 rounded-[6px] bg-[#272D42] border border-[#343B55] text-[13px] text-[#9BA3C0]"
             >
               Cancel
             </button>
             <button
               type="submit"
               disabled={submitting}
-              className="px-4 py-2 rounded-lg bg-sky-500 hover:bg-sky-400 text-xs font-semibold text-slate-950"
+              className="px-4 py-1.5 rounded-[6px] bg-[#F2B441] text-[13px] font-semibold text-[#171B28]"
             >
-              {submitting ? "Creating..." : "Create Workspace"}
+              {submitting ? "Creating..." : "Create project"}
             </button>
           </div>
         </form>
