@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { ActivityBar } from "@/components/ActivityBar";
-import { AuthScreen } from "@/components/AuthScreen";
+import { AuthModal } from "@/components/AuthModal";
 import { BottomPanel } from "@/components/BottomPanel";
 import { ChallengeBrowserModal } from "@/components/ChallengeBrowserModal";
 import { CodeEditorPane } from "@/components/CodeEditorPane";
@@ -17,15 +17,22 @@ import { SyncConflictModal } from "@/components/SyncConflictModal";
 import { TopBar } from "@/components/TopBar";
 import { useIdeStore } from "@/store/useIdeStore";
 
-export default function UniversalIdePage() {
+export default function CourceLinkPage() {
   const { user, authLoading, activeScreen, bootstrap } = useIdeStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const [authModalOpen, setAuthModalOpen] = useState(false);
+  const [authModalMode, setAuthModalMode] = useState<"login" | "register">("register");
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
 
-  if (authLoading && !user) {
+  const openAuth = (mode: "login" | "register") => {
+    setAuthModalMode(mode);
+    setAuthModalOpen(true);
+  };
+
+  if (authLoading && !user && activeScreen !== "home") {
     return (
       <div className="h-screen w-screen bg-[#171B28] flex flex-col items-center justify-center gap-3 text-[#E9EBF4]">
         <Loader2 className="w-7 h-7 animate-spin text-[#F2B441]" />
@@ -34,17 +41,16 @@ export default function UniversalIdePage() {
     );
   }
 
-  if (!user) {
-    return <AuthScreen />;
-  }
-
   return (
     <>
       {activeScreen === "home" && (
-        <HomeScreen onOpenNewProject={() => setNewProjectOpen(true)} />
+        <HomeScreen
+          onOpenNewProject={() => setNewProjectOpen(true)}
+          onOpenAuthModal={openAuth}
+        />
       )}
 
-      {activeScreen === "profile" && <ProfileScreen />}
+      {activeScreen === "profile" && <ProfileScreen onOpenAuthModal={openAuth} />}
 
       {(activeScreen === "editor" || activeScreen === "sql" || activeScreen === "practice") && (
         <div className="h-screen w-screen flex flex-col bg-[#171B28] overflow-hidden">
@@ -64,6 +70,11 @@ export default function UniversalIdePage() {
         </div>
       )}
 
+      <AuthModal
+        open={authModalOpen}
+        initialMode={authModalMode}
+        onClose={() => setAuthModalOpen(false)}
+      />
       <CommandPaletteModal />
       <NewProjectModal open={newProjectOpen} onClose={() => setNewProjectOpen(false)} />
       <ChallengeBrowserModal />
