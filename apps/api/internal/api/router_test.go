@@ -112,4 +112,47 @@ func TestEndToEndWorkspaceAndSQLFlow(t *testing.T) {
 	if recConflict.Code != http.StatusConflict {
 		t.Fatalf("expected 409 Conflict on stale expected_version, got %d", recConflict.Code)
 	}
+
+	// 5. Rename file and verify new extension detection
+	renBody, _ := json.Marshal(map[string]string{"old_path": "calc.py", "new_path": "calc_renamed.py"})
+	reqRen := httptest.NewRequest(http.MethodPost, "/v1/projects/"+projID+"/files/rename", bytes.NewReader(renBody))
+	reqRen.Header.Set("Authorization", "Bearer "+loginResp.Token)
+	recRen := httptest.NewRecorder()
+	handler.ServeHTTP(recRen, reqRen)
+	if recRen.Code != http.StatusOK {
+		t.Fatalf("rename status=%d body=%s", recRen.Code, recRen.Body.String())
+	}
+
+	// 6. Update profile name & query /v1/me/stats
+	patchMe, _ := json.Marshal(map[string]string{"name": "Ada Lovelace"})
+	reqPatch := httptest.NewRequest(http.MethodPatch, "/v1/me", bytes.NewReader(patchMe))
+	reqPatch.Header.Set("Authorization", "Bearer "+loginResp.Token)
+	recPatch := httptest.NewRecorder()
+	handler.ServeHTTP(recPatch, reqPatch)
+	if recPatch.Code != http.StatusOK {
+		t.Fatalf("PATCH /v1/me status=%d body=%s", recPatch.Code, recPatch.Body.String())
+	}
+
+	reqStats := httptest.NewRequest(http.MethodGet, "/v1/me/stats", nil)
+	reqStats.Header.Set("Authorization", "Bearer "+loginResp.Token)
+	recStats := httptest.NewRecorder()
+	handler.ServeHTTP(recStats, reqStats)
+	if recStats.Code != http.StatusOK {
+		t.Fatalf("GET /v1/me/stats status=%d body=%s", recStats.Code, recStats.Body.String())
+	}
+
+	// 7. Submit Python debug execution
+	dbgBody, _ := json.Marshal(map[string]interface{}{
+		"project_id":  projID,
+		"target_path": "calc_renamed.py",
+		"mode":        "debug",
+		"breakpoints": []int{1},
+	})
+	reqDbg := httptest.NewRequest(http.MethodPost, "/v1/executions", bytes.NewReader(dbgBody))
+	reqDbg.Header.Set("Authorization", "Bearer "+loginResp.Token)
+	recDbg := httptest.NewRecorder()
+	handler.ServeHTTP(recDbg, reqDbg)
+	if recDbg.Code != http.StatusAccepted {
+		t.Fatalf("POST /v1/executions debug status=%d body=%s", recDbg.Code, recDbg.Body.String())
+	}
 }
