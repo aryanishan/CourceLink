@@ -162,6 +162,31 @@ export const api = {
     const token = getToken() || "";
     return `${getApiBase()}/v1/executions/${id}/stream?token=${encodeURIComponent(token)}`;
   },
+  execTerminal: (
+    projectId: string,
+    shell: "powershell" | "cmd",
+    cwdRel: string,
+    command: string,
+    files: { path: string; content: string }[]
+  ) =>
+    apiFetch<{
+      result: {
+        stdout: string;
+        stderr: string;
+        exit_code: number;
+        cwd_rel: string;
+        duration_ms: number;
+      };
+    }>("/v1/terminal/exec", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: projectId,
+        shell,
+        cwd_rel: cwdRel,
+        command,
+        files,
+      }),
+    }),
 
   // SQL Sessions & Practice
   createSQLSession: (engineId: string, datasetId: string) =>
