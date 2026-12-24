@@ -29,7 +29,7 @@ export default function UniversalIdePage() {
     return (
       <div className="h-screen w-screen bg-[#171B28] flex flex-col items-center justify-center gap-3 text-[#E9EBF4]">
         <Loader2 className="w-7 h-7 animate-spin text-[#F2B441]" />
-        <p className="text-[13px] text-[#9BA3C0]">Loading universal_ide...</p>
+        <p className="text-[13px] text-[#9BA3C0]">Loading CourceLink...</p>
       </div>
     );
   }
