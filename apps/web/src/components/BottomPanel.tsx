@@ -858,11 +858,13 @@ function InteractiveTerminalView({
   const inputRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
 
+  const lastEntryText = activeTerm?.entries?.[activeTerm.entries.length - 1]?.text;
+
   useEffect(() => {
     if (scrollRef.current) {
       scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
     }
-  }, [activeTerm?.entries.length]);
+  }, [activeTerm?.entries.length, lastEntryText, input]);
 
   useEffect(() => {
     if (isWaitingInput) {
@@ -871,11 +873,10 @@ function InteractiveTerminalView({
   }, [isWaitingInput]);
 
   const locSuffix = activeTerm?.cwdRel ? `\\${activeTerm.cwdRel.replace(/\//g, "\\")}` : "";
-  const promptPrefix = isWaitingInput
-    ? "stdin >"
-    : activeTerm?.shell === "cmd"
-    ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
-    : `PS CourceLink\\${projLabel}${locSuffix}>`;
+  const promptPrefix =
+    activeTerm?.shell === "cmd"
+      ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
+      : `PS CourceLink\\${projLabel}${locSuffix}>`;
 
   const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
@@ -916,19 +917,22 @@ function InteractiveTerminalView({
 
   return (
     <div className="h-full min-h-0 flex overflow-hidden bg-[#0a0c10]">
-      {/* Main Interactive Shell Area */}
+      {/* Main Interactive Shell Area — inline cursor just like VS Code / xterm */}
       <div
         onClick={() => inputRef.current?.focus()}
         className={`flex-1 min-h-0 flex overflow-hidden cursor-text ${
           terminalSplitOpen ? "divide-x divide-[#232834]" : ""
         }`}
       >
-        <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
-          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-1">
+        <div
+          ref={scrollRef}
+          className="flex-1 min-h-0 overflow-y-auto p-3 font-mono text-[12.5px] leading-[19px] min-w-0"
+        >
+          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[19px]">
             {(activeTerm?.entries || []).map((entry) => (
-              <pre
+              <span
                 key={entry.id}
-                className={`whitespace-pre-wrap leading-[19px] ${
+                className={
                   entry.kind === "input"
                     ? "text-[#F2B441]"
                     : entry.kind === "error"
@@ -936,52 +940,45 @@ function InteractiveTerminalView({
                     : entry.kind === "info"
                     ? "text-[#6FA8FF]"
                     : "text-[#f0f2f5]"
-                }`}
+                }
               >
                 {entry.text}
-              </pre>
+              </span>
             ))}
-          </div>
 
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              const val = input;
-              setInput("");
-              setHistIdx(-1);
-              if (isWaitingInput) {
-                onSendStdin(val, false);
-              } else {
-                onRunCommand(val);
-              }
-            }}
-            className="mt-1.5 pt-1.5 border-t border-[#232834]/70 flex items-center gap-2 shrink-0"
-          >
-            <span
-              className={`shrink-0 select-none ${
-                isWaitingInput ? "text-[#72D690] font-semibold" : "text-[#F2B441]"
-              }`}
-            >
-              {promptPrefix}
-            </span>
-            <input
-              ref={inputRef}
-              type="text"
-              autoFocus
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onKeyDown={handleKeyDown}
-              placeholder={
-                isWaitingInput
-                  ? "Type program input and press Enter (Ctrl+D for EOF, Ctrl+C to stop)..."
-                  : "Run powershell/cmd commands (python main.py, g++ main.cpp, dir, cmd...)"
-              }
-              className="flex-1 bg-transparent text-[#f0f2f5] placeholder-[#8b949e]/45 focus:outline-none"
-            />
-            {(activeTerm?.isBusy || isWaitingInput) && (
-              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#72D690] shrink-0" />
+            {/* Inline prompt when idle, or inline stdin cursor right next to live stdout */}
+            {!isWaitingInput && !activeTerm?.isBusy && (
+              <span className="text-[#F2B441] select-none">{promptPrefix} </span>
             )}
-          </form>
+
+            <span className="relative inline-block min-w-[12ch] max-w-full align-baseline">
+              <span className="invisible whitespace-pre">{input || "            "}</span>
+              <input
+                ref={inputRef}
+                type="text"
+                autoFocus
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    e.preventDefault();
+                    const val = input;
+                    setInput("");
+                    setHistIdx(-1);
+                    if (isWaitingInput) {
+                      onSendStdin(val, false);
+                    } else {
+                      onRunCommand(val);
+                    }
+                    return;
+                  }
+                  handleKeyDown(e);
+                }}
+                aria-label="Terminal input"
+                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono text-[12.5px] leading-[19px]"
+              />
+            </span>
+          </pre>
         </div>
 
         {terminalSplitOpen && (
