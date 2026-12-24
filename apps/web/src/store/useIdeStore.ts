@@ -23,6 +23,8 @@ import {
 import type {
   ChallengeAttempt,
   DatasetDefinition,
+  DebugStep,
+  ProfileStats,
   Project,
   SQLChallenge,
   SQLQueryResult,
@@ -34,8 +36,9 @@ import type {
 } from "@/types/ide";
 
 export type ActiveMode = "code" | "sql";
+export type ActiveScreen = "home" | "editor" | "sql" | "practice" | "profile";
 export type SQLEngineChoice = "pglite" | "sqlite" | "duckdb";
-export type ActivityView = "explorer" | "search" | "sql" | "practice" | "sync" | "settings";
+export type ActivityView = "explorer" | "search" | "sql" | "debug" | "settings";
 
 export interface QueryHistoryEntry {
   id: string;
@@ -61,12 +64,14 @@ interface IdeState {
   authError: string | null;
 
   // Shell & Workspace
+  activeScreen: ActiveScreen;
   activeMode: ActiveMode;
   sidebarOpen: boolean;
   activityView: ActivityView;
   commandPaletteOpen: boolean;
   cursorPosition: { line: number; column: number };
   bottomPanelHeight: number;
+  profileStats: ProfileStats | null;
   projects: Project[];
   activeProject: Project | null;
   workspaceMode: WorkspaceType;
@@ -89,8 +94,12 @@ interface IdeState {
   stderr: string;
   stdin: string;
   htmlPreviewDoc: string | null;
-  bottomTabCode: "output" | "stdin" | "preview";
+  bottomTabCode: "output" | "stdin" | "errors" | "debug" | "preview";
   bottomCollapsed: boolean;
+  breakpoints: Record<string, number[]>;
+  debugSteps: DebugStep[];
+  debugSummary: string | null;
+  isDebugging: boolean;
 
   // SQL Lab
   sqlEngine: SQLEngineChoice;
@@ -119,6 +128,7 @@ interface IdeState {
   login: (email: string, password: string) => Promise<void>;
   register: (email: string, name: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
+  setActiveScreen: (screen: ActiveScreen) => void;
   setActiveMode: (mode: ActiveMode) => void;
   setSidebarOpen: (open: boolean) => void;
   setActivityView: (view: ActivityView) => void;
@@ -126,9 +136,11 @@ interface IdeState {
   setCursorPosition: (pos: { line: number; column: number }) => void;
   setBottomPanelHeight: (height: number) => void;
   setBottomCollapsed: (collapsed: boolean) => void;
-  setBottomTabCode: (tab: "output" | "stdin" | "preview") => void;
+  setBottomTabCode: (tab: "output" | "stdin" | "errors" | "debug" | "preview") => void;
   setBottomTabSql: (tab: "results" | "messages" | "history" | "saved" | "grader") => void;
   setStdin: (stdin: string) => void;
+  loadProfileStats: () => Promise<void>;
+  updateProfileName: (name: string) => Promise<void>;
 
   loadProject: (projectId: string) => Promise<void>;
   createProject: (name: string, description: string, template: string) => Promise<void>;
@@ -138,13 +150,16 @@ interface IdeState {
   selectFile: (path: string) => void;
   closeTab: (path: string) => void;
   createFile: (path: string) => Promise<void>;
+  renameFile: (oldPath: string, newPath: string) => Promise<void>;
   deleteFile: (path: string) => Promise<void>;
   updateFileContent: (path: string, content: string) => void;
   saveFile: (path?: string) => Promise<void>;
   syncWithCloud: (force?: boolean) => Promise<void>;
   resolveConflict: (path: string, resolution: "keep_local" | "keep_cloud") => Promise<void>;
 
+  toggleBreakpoint: (path: string, line: number) => void;
   runActiveFile: () => Promise<void>;
+  debugActiveFile: () => Promise<void>;
   stopExecution: () => Promise<void>;
 
   // SQL Lab actions
@@ -174,12 +189,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   authLoading: true,
   authError: null,
 
+  activeScreen: "home",
   activeMode: "code",
   sidebarOpen: true,
   activityView: "explorer",
   commandPaletteOpen: false,
   cursorPosition: { line: 1, column: 1 },
-  bottomPanelHeight: 240,
+  bottomPanelHeight: 252,
+  profileStats: null,
   projects: [],
   activeProject: null,
   workspaceMode: "cloud",
@@ -202,7 +219,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   stdin: "",
   htmlPreviewDoc: null,
   bottomTabCode: "output",
-  bottomCollapsed: false,
+  bottomCollapsed: true,
+  breakpoints: {},
+  debugSteps: [],
+  debugSummary: null,
+  isDebugging: false,
 
   sqlEngine: "pglite",
   sqlEngineReady: false,
@@ -314,17 +335,43 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set({ user: null, projects: [], activeProject: null, files: [], openTabs: [], activeFilePath: null });
   },
 
+  setActiveScreen: (screen) => {
+    set({ activeScreen: screen });
+    if (screen === "sql" || screen === "practice") {
+      set({ activeMode: "sql", activityView: "sql" });
+      if (!get().sqlEngineReady && !get().sqlEngineLoading) {
+        void get().initSqlLab();
+      }
+      if (screen === "practice") {
+        set({ showChallengePanel: true });
+      }
+    } else if (screen === "editor") {
+      set({ activeMode: "code" });
+    } else if (screen === "profile") {
+      void get().loadProfileStats();
+    }
+  },
+
+  loadProfileStats: async () => {
+    try {
+      const res = await api.getMyStats();
+      set({ profileStats: res.stats });
+    } catch {
+      // non-fatal; UI handles fallback/empty cleanly
+    }
+  },
+
+  updateProfileName: async (name) => {
+    const res = await api.updateMe(name);
+    set({ user: res.user });
+  },
+
   setActiveMode: (mode) => {
     set((s) => ({
       activeMode: mode,
+      activeScreen: mode === "sql" ? "sql" : s.activeScreen === "sql" ? "editor" : s.activeScreen,
       activityView:
-        mode === "sql"
-          ? s.activityView === "practice"
-            ? "practice"
-            : "sql"
-          : s.activityView === "sql" || s.activityView === "practice"
-          ? "explorer"
-          : s.activityView,
+        mode === "sql" ? "sql" : s.activityView === "sql" ? "explorer" : s.activityView,
     }));
     if (mode === "sql" && !get().sqlEngineReady && !get().sqlEngineLoading) {
       void get().initSqlLab();
@@ -338,8 +385,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set({ sidebarOpen: false });
       return;
     }
-    const nextMode: ActiveMode =
-      view === "sql" || view === "practice" ? "sql" : view === "explorer" ? "code" : cur.activeMode;
+    const nextMode: ActiveMode = view === "sql" ? "sql" : view === "explorer" ? "code" : cur.activeMode;
     set({ activityView: view, sidebarOpen: true, activeMode: nextMode });
     if (nextMode === "sql" && !cur.sqlEngineReady && !cur.sqlEngineLoading) {
       void get().initSqlLab();
@@ -481,6 +527,31 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       activeFilePath: clean,
       saveStatus: "saved",
     }));
+  },
+
+  renameFile: async (oldPath, newPath) => {
+    const cleanNew = newPath.trim().replace(/^\/+/, "");
+    if (!cleanNew || cleanNew === oldPath) return;
+    const { activeProject, workspaceMode } = get();
+    const det = detectLanguageClient(cleanNew, get().files.map((f) => f.path));
+    if (workspaceMode !== "local" && activeProject) {
+      const res = await api.renameFile(activeProject.id, oldPath, cleanNew);
+      set((s) => ({
+        files: s.files
+          .map((f) => (f.path === oldPath ? { ...f, path: res.file.path, detected_language: res.file.detected_language } : f))
+          .sort((a, b) => a.path.localeCompare(b.path)),
+        openTabs: s.openTabs.map((t) => (t === oldPath ? cleanNew : t)),
+        activeFilePath: s.activeFilePath === oldPath ? cleanNew : s.activeFilePath,
+      }));
+    } else {
+      set((s) => ({
+        files: s.files
+          .map((f) => (f.path === oldPath ? { ...f, path: cleanNew, detected_language: det.language.language_id } : f))
+          .sort((a, b) => a.path.localeCompare(b.path)),
+        openTabs: s.openTabs.map((t) => (t === oldPath ? cleanNew : t)),
+        activeFilePath: s.activeFilePath === oldPath ? cleanNew : s.activeFilePath,
+      }));
+    }
   },
 
   deleteFile: async (path) => {
@@ -639,6 +710,134 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
   },
 
+  toggleBreakpoint: (path, line) => {
+    set((s) => {
+      const existing = s.breakpoints[path] || [];
+      const next = existing.includes(line)
+        ? existing.filter((l) => l !== line)
+        : [...existing, line].sort((a, b) => a - b);
+      return { breakpoints: { ...s.breakpoints, [path]: next } };
+    });
+  },
+
+  debugActiveFile: async () => {
+    const { activeFilePath, files, activeProject, workspaceMode, stdin, breakpoints } = get();
+    if (!activeFilePath) return;
+    const currentFile = files.find((f) => f.path === activeFilePath);
+    if (!currentFile) return;
+    if (currentFile.dirty) await get().saveFile(activeFilePath);
+
+    const det = detectLanguageClient(activeFilePath, files.map((f) => f.path));
+    if (!det.language.runnable || det.language.language_id === "sql" || det.language.language_id === "html") {
+      set({
+        bottomCollapsed: false,
+        bottomTabCode: "debug",
+        debugSummary: `Debug trace is supported for Python, C++, C, Java, JS/TS, and Go files.`,
+      });
+      return;
+    }
+
+    if (activeEventSource) {
+      activeEventSource.close();
+      activeEventSource = null;
+    }
+
+    const bps = breakpoints[activeFilePath] || [];
+    set({
+      isRunningCode: true,
+      isDebugging: true,
+      execStatus: "debugging",
+      execRuntimeLabel: `${det.language.runtime_id} (Debug Mode)`,
+      execDurationSec: null,
+      execCompletedOk: false,
+      stdout: "",
+      stderr: "",
+      debugSteps: [],
+      debugSummary: `Attaching debugger to ${activeFilePath}${bps.length ? ` (breakpoints: ${bps.join(", ")})` : " (line trace)"}...`,
+      bottomTabCode: "debug",
+      bottomCollapsed: false,
+    });
+
+    try {
+      const inlineFiles =
+        workspaceMode === "local" || !activeProject
+          ? files.map((f) => ({ path: f.path, content: f.content }))
+          : undefined;
+      const { job } = await api.submitExecution(
+        activeProject?.id || "local",
+        activeFilePath,
+        stdin,
+        inlineFiles,
+        "debug",
+        bps
+      );
+      set({ activeJobId: job.id });
+
+      const es = new EventSource(api.streamExecutionUrl(job.id));
+      activeEventSource = es;
+
+      es.onmessage = (msg) => {
+        try {
+          const ev = JSON.parse(msg.data) as { type: string; payload: string; status?: string };
+          if (ev.type === "status") {
+            set({ execStatus: ev.status || "debugging" });
+          } else if (ev.type === "stdout") {
+            set((s) => ({ stdout: s.stdout + ev.payload }));
+          } else if (ev.type === "stderr") {
+            set((s) => ({ stderr: s.stderr + ev.payload }));
+          } else if (ev.type === "debug") {
+            try {
+              const parsed = JSON.parse(ev.payload) as { steps?: DebugStep[]; event?: string };
+              if (parsed.steps) {
+                set({
+                  debugSteps: parsed.steps,
+                  debugSummary: `Captured ${parsed.steps.length} execution trace step(s) with local variable snapshots.`,
+                });
+              }
+            } catch {
+              set({ debugSummary: ev.payload });
+            }
+          } else if (ev.type === "done") {
+            const msMatch = /(\d+)ms/.exec(ev.payload);
+            const sec = msMatch ? (Number(msMatch[1]) / 1000).toFixed(2) : null;
+            const ok = ev.status === "completed" || ev.payload.includes("completed");
+            set((s) => ({
+              isRunningCode: false,
+              isDebugging: false,
+              execStatus: ev.payload,
+              execDurationSec: sec,
+              execCompletedOk: ok,
+              activeJobId: null,
+              debugSummary:
+                s.debugSteps.length > 0
+                  ? s.debugSummary
+                  : ok
+                  ? `Debug build & run finished (${det.language.language_id === "cpp" || det.language.language_id === "c" ? "-g symbols enabled" : "trace attached"}) in ${sec ?? "0.00"}s.`
+                  : "Debug run stopped with errors — inspect Errors tab.",
+            }));
+            es.close();
+            activeEventSource = null;
+          }
+        } catch {
+          // ignore
+        }
+      };
+      es.onerror = () => {
+        es.close();
+        activeEventSource = null;
+        set({ isRunningCode: false, isDebugging: false });
+      };
+    } catch (e) {
+      set({
+        isRunningCode: false,
+        isDebugging: false,
+        execStatus: "failed",
+        stderr: e instanceof Error ? e.message : "Failed to start debug session",
+        bottomTabCode: "errors",
+      });
+    }
+  },
+
   runActiveFile: async () => {
     const { activeFilePath, files, activeProject, workspaceMode, stdin } = get();
     if (!activeFilePath) return;
@@ -766,13 +965,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
             const msMatch = /(\d+)ms/.exec(ev.payload);
             const sec = msMatch ? (Number(msMatch[1]) / 1000).toFixed(2) : null;
             const ok = ev.status === "completed" || ev.payload.includes("completed");
-            set({
+            set((s) => ({
               isRunningCode: false,
               execStatus: ev.payload,
               execDurationSec: sec,
               execCompletedOk: ok,
               activeJobId: null,
-            });
+              bottomTabCode: !ok && s.stderr ? "errors" : s.bottomTabCode,
+            }));
             es.close();
             activeEventSource = null;
           }
