@@ -16,12 +16,20 @@
 }
 
 body {
-  background-color: #0a0c10;
-  color: #f0f2f5;
+  background-color: var(--ide-bg);
+  color: var(--ide-text);
   font-size: 14px;
   font-family: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   overflow: hidden;
 }
+
+/* Live Workbench Theme Mapping */
+[data-ide-theme] .bg-\[\#0a0c10\] { background-color: var(--ide-bg) !important; }
+[data-ide-theme] .bg-\[\#11141a\] { background-color: var(--ide-surface) !important; }
+[data-ide-theme] .bg-\[\#181c24\] { background-color: var(--ide-raised) !important; }
+[data-ide-theme] .border-\[\#232834\] { border-color: var(--ide-line) !important; }
+[data-ide-theme] .text-\[\#f0f2f5\] { color: var(--ide-text) !important; }
+[data-ide-theme] .text-\[\#8b949e\] { color: var(--ide-muted) !important; }
 
 code, pre, kbd, samp, .font-mono {
   font-family: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace !important;
