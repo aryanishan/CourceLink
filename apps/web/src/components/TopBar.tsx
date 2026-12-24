@@ -2,6 +2,7 @@
 
 import React from "react";
 import {
+  ArrowLeft,
   Bug,
   CheckCircle2,
   Loader2,
@@ -24,6 +25,7 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     user,
     activeMode,
     setActiveScreen,
+    goBack,
     sidebarOpen,
     setSidebarOpen,
     activeProject,
@@ -86,8 +88,18 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
 
         <button
           type="button"
+          onClick={() => goBack()}
+          title="Go back to previous page"
+          className="h-[28px] px-2.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12px] font-medium text-[#f0f2f5] flex items-center gap-1.5 shrink-0 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
+        >
+          <ArrowLeft className="w-3.5 h-3.5 text-[#F2B441]" />
+          <span className="hidden sm:inline">Back</span>
+        </button>
+
+        <button
+          type="button"
           onClick={() => setActiveScreen("home")}
-          title="Back to CourceLink Home"
+          title="CourceLink Home"
           className="flex items-center gap-1.5 shrink-0 rounded-[6px] px-1 py-0.5 hover:bg-[#181c24] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
         >
           <CourceLinkLogo size={22} />
