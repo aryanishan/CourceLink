@@ -158,10 +158,32 @@ export const api = {
     }),
   getExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}`),
   cancelExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}/cancel`, { method: "POST" }),
+  sendExecutionStdin: (id: string, input: string, eof = false) =>
+    apiFetch<{ status: string }>(`/v1/executions/${id}/stdin`, {
+      method: "POST",
+      body: JSON.stringify({ input, eof }),
+    }),
   streamExecutionUrl: (id: string) => {
     const token = getToken() || "";
     return `${getApiBase()}/v1/executions/${id}/stream?token=${encodeURIComponent(token)}`;
   },
+  startTerminalJob: (
+    projectId: string,
+    shell: "powershell" | "cmd",
+    cwdRel: string,
+    command: string,
+    files: { path: string; content: string }[]
+  ) =>
+    apiFetch<{ job: ExecutionJob }>("/v1/terminal/start", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: projectId,
+        shell,
+        cwd_rel: cwdRel,
+        command,
+        files,
+      }),
+    }),
   execTerminal: (
     projectId: string,
     shell: "powershell" | "cmd",
