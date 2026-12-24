@@ -512,7 +512,8 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
     ],
 
     Terminal: [
-      { label: "New Terminal", shortcut: "Ctrl+Shift+`", onClick: () => setBottomTabCode("terminal") },
+      { label: "New Terminal (PowerShell)", shortcut: "Ctrl+Shift+`", onClick: () => useIdeStore.getState().createTerminalSession("powershell") },
+      { label: "New Command Prompt (cmd)", onClick: () => useIdeStore.getState().createTerminalSession("cmd") },
       {
         label: "Split Terminal",
         shortcut: "Ctrl+Shift+5",
@@ -521,7 +522,7 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
           setBottomTabCode("terminal");
         },
       },
-      { label: "New Terminal Window", shortcut: "Ctrl+Shift+Alt+`", onClick: () => setBottomTabCode("terminal") },
+      { label: "New Terminal Window", shortcut: "Ctrl+Shift+Alt+`", onClick: () => useIdeStore.getState().createTerminalSession("powershell") },
       { type: "separator" },
       { label: "Run Task...", onClick: () => setActiveIdeModal("tasks") },
       { label: "Run Build Task...", shortcut: "Ctrl+Shift+B", onClick: () => void runTerminalCommand("run") },
