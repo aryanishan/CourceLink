@@ -168,7 +168,7 @@ interface IdeState {
   isRunningSql: boolean;
   queryHistory: QueryHistoryEntry[];
   savedQueries: SavedQuery[];
-  bottomTabSql: "results" | "messages" | "history" | "saved" | "grader" | "terminal";
+  bottomTabSql: "output" | "results" | "messages" | "history" | "saved" | "grader" | "terminal";
 
   // SQL Practice Challenges
   challenges: SQLChallenge[];
@@ -192,7 +192,7 @@ interface IdeState {
   setBottomPanelHeight: (height: number) => void;
   setBottomCollapsed: (collapsed: boolean) => void;
   setBottomTabCode: (tab: "output" | "stdin" | "errors" | "debug" | "terminal" | "preview") => void;
-  setBottomTabSql: (tab: "results" | "messages" | "history" | "saved" | "grader" | "terminal") => void;
+  setBottomTabSql: (tab: "output" | "results" | "messages" | "history" | "saved" | "grader" | "terminal") => void;
   setStdin: (stdin: string) => void;
   setRunMode: (mode: RunMode) => void;
   setAutoSaveEnabled: (enabled: boolean) => void;
@@ -375,7 +375,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       sql: "SELECT d.dept_name, COUNT(e.emp_id) AS headcount, ROUND(AVG(e.salary), 2) AS avg_salary\nFROM departments d\nLEFT JOIN employees e ON d.dept_id = e.dept_id\nGROUP BY d.dept_id, d.dept_name\nORDER BY avg_salary DESC;",
     },
   ],
-  bottomTabSql: "results",
+  bottomTabSql: "output",
 
   challenges: [],
   activeChallenge: null,
@@ -1882,7 +1882,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     const activeFile = get().files.find((f) => f.path === get().activeFilePath);
     const activeFileIsSql = activeFile?.path.toLowerCase().endsWith(".sql");
     const sqlText = overrideSql ?? (activeFileIsSql && activeFile ? activeFile.content : get().sqlContent);
-    const { sqlEngine, sqliteSessionId } = get();
+    const { sqlEngine, sqliteSessionId, activeChallenge } = get();
+    const isFreshDdlScript = !activeChallenge && /\bcreate\s+table\b/i.test(sqlText);
     set({ isRunningSql: true, bottomCollapsed: false });
 
     try {
@@ -1891,15 +1892,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
       if (sqlEngine === "pglite") {
         if (!pgliteSingleton) await get().initSqlLab();
+        if (isFreshDdlScript) await pgliteSingleton!.reset("");
         result = await pgliteSingleton!.execute(sqlText);
         schema = await pgliteSingleton!.getSchema();
       } else if (sqlEngine === "duckdb") {
         if (!duckdbSingleton) await get().initSqlLab();
+        if (isFreshDdlScript) await duckdbSingleton!.reset("");
         result = await duckdbSingleton!.execute(sqlText);
         schema = await duckdbSingleton!.getSchema();
       } else {
         if (!sqliteSessionId) await get().initSqlLab();
         const sid = get().sqliteSessionId!;
+        if (isFreshDdlScript) await api.resetSQLSession(sid, "__empty__");
         const res = await api.runSQLQuery(sid, sqlText);
         result = res.result;
         const sch = await api.getSQLSchema(sid);
@@ -1916,12 +1920,15 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         timestamp: new Date().toLocaleTimeString(),
       };
 
+      const hasAnyRows =
+        (result.result_sets && result.result_sets.length > 0) || result.columns.length > 0;
+
       set((s) => ({
         isRunningSql: false,
         sqlResult: result,
         sqlSchema: schema,
         queryHistory: [histEntry, ...s.queryHistory].slice(0, 30),
-        bottomTabSql: result.status === "error" || result.columns.length === 0 ? "messages" : "results",
+        bottomTabSql: result.status === "error" ? "messages" : hasAnyRows ? "output" : "messages",
       }));
     } catch (e) {
       set({
