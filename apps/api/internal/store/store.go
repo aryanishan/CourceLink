@@ -939,17 +939,12 @@ func (s *Store) CleanupMissingStarterFiles() {
 		}
 		frows.Close()
 
-		removedAll := len(items) > 0
 		for _, it := range items {
 			full := filepath.Join(s.objectDir, filepath.FromSlash(it.key))
 			if _, statErr := os.Stat(full); os.IsNotExist(statErr) {
 				_, _ = s.db.Exec(s.q(`DELETE FROM project_files WHERE id = ?`), it.id)
-			} else {
-				removedAll = false
 			}
 		}
-		if removedAll {
-			_, _ = s.db.Exec(s.q(`UPDATE projects SET name = ? WHERE id = ?`), "Workspace", pid)
-		}
+		_, _ = s.db.Exec(s.q(`UPDATE projects SET name = ? WHERE id = ?`), "Workspace", pid)
 	}
 }
