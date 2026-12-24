@@ -562,7 +562,7 @@ export function CodeEditorPane() {
                 options={{
                   fontSize: 13.5,
                   lineHeight: 20,
-                  fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                  fontFamily: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
                   fontLigatures: false,
                   minimap: { enabled: minimapEnabled },
                   glyphMargin: true,
@@ -599,7 +599,7 @@ export function CodeEditorPane() {
                   options={{
                     fontSize: 13,
                     lineHeight: 19,
-                    fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                    fontFamily: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
                     minimap: { enabled: false },
                     scrollBeyondLastLine: false,
                     automaticLayout: true,
