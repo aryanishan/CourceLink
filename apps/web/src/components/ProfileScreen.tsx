@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { SharedNav } from "@/components/SharedNav";
+import { AppSidebar } from "@/components/AppSidebar";
 import {
   buildSampleHeatmap,
   getExtColor,
@@ -12,7 +12,11 @@ import { useIdeStore } from "@/store/useIdeStore";
 const HEATMAP_LEVELS = ["#272D42", "#594322", "#8B682C", "#BF8E36", "#F2B441"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
-export function ProfileScreen() {
+interface ProfileScreenProps {
+  onOpenAuthModal?: (mode: "login" | "register") => void;
+}
+
+export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   const {
     user,
     profileStats,
@@ -127,10 +131,10 @@ export function ProfileScreen() {
   };
 
   return (
-    <div className="h-screen w-screen flex flex-col bg-[#171B28] text-[#E9EBF4] overflow-hidden">
-      <SharedNav />
+    <div className="h-screen w-screen flex bg-[#171B28] text-[#E9EBF4] overflow-hidden">
+      <AppSidebar onOpenAuthModal={onOpenAuthModal} />
 
-      <main className="flex-1 overflow-y-auto px-5 py-8">
+      <main className="flex-1 overflow-y-auto px-5 md:px-8 py-8 pt-20 md:pt-8">
         <div className="max-w-[1200px] mx-auto space-y-6">
           {/* 1. Profile Header */}
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
