@@ -277,3 +277,107 @@ export function detectLanguageClient(filename: string, projectPaths: string[] = 
     source: matched ? "extension" : "fallback",
   };
 }
+
+export function detectLanguageFromContent(
+  content: string,
+  fallbackFilename = "",
+  projectPaths: string[] = []
+): DetectionResult {
+  const lower = content.toLowerCase();
+  const trimmed = content.trim();
+
+  let langId = "";
+  if (lower.includes("<?php")) {
+    langId = "php";
+  } else if (lower.includes("<!doctype html") || lower.includes("<html") || lower.includes("<body")) {
+    langId = "html";
+  } else if (
+    lower.includes("#include <iostream>") ||
+    lower.includes("#include<iostream>") ||
+    lower.includes("std::cout") ||
+    lower.includes("std::cin") ||
+    lower.includes("using namespace std") ||
+    content.includes("cout <<") ||
+    lower.includes("#include <bits/stdc++.h>") ||
+    lower.includes("std::vector")
+  ) {
+    langId = "cpp";
+  } else if (
+    lower.includes("#include <stdio.h>") ||
+    lower.includes("#include <stdlib.h>") ||
+    lower.includes("#include<stdio.h>") ||
+    (content.includes("printf(") && content.includes("int main"))
+  ) {
+    langId = "c";
+  } else if (
+    content.includes("public static void main") ||
+    content.includes("System.out.print") ||
+    (content.includes("public class ") && content.includes("{"))
+  ) {
+    langId = "java";
+  } else if (content.includes("package main") && content.includes("func main(")) {
+    langId = "go";
+  } else if (content.includes("fn main()") && (content.includes("println!") || content.includes("let "))) {
+    langId = "rust";
+  } else if (
+    (content.includes(": string") || content.includes(": number") || content.includes("interface ")) &&
+    (content.includes("console.log") || content.includes("export ") || content.includes("=>"))
+  ) {
+    langId = "typescript";
+  } else if (
+    content.includes("console.log(") ||
+    content.includes("process.stdout") ||
+    content.includes("require(") ||
+    (content.includes("function ") && content.includes("{"))
+  ) {
+    langId = "javascript";
+  } else if (
+    (/^(select|with|create table|insert into|update|delete from|explain|drop table|alter table)\b/i.test(
+      trimmed
+    ) ||
+      /\n(select|create table|insert into)\b/i.test(lower)) &&
+    !content.includes("def ") &&
+    !content.includes("print(")
+  ) {
+    langId = "sql";
+  } else if (
+    content.includes("def ") &&
+    content.includes("end") &&
+    content.includes("puts ") &&
+    !content.includes(":")
+  ) {
+    langId = "ruby";
+  } else if (
+    content.includes("print(") ||
+    content.includes("if __name__") ||
+    (/^\s*def\s+\w+\s*\(.*\)\s*:/m.test(content)) ||
+    /^\s*(import|from)\s+\w+/m.test(trimmed)
+  ) {
+    langId = "python";
+  }
+
+  if (langId) {
+    const matched = CLIENT_LANGUAGE_REGISTRY.find((s) => s.language_id === langId);
+    if (matched) {
+      return {
+        filename: fallbackFilename,
+        normalized_extension: matched.supported_extensions[0] || "",
+        language: matched,
+        multi_file_hint: false,
+        source: "extension",
+      };
+    }
+  }
+
+  return detectLanguageClient(fallbackFilename, projectPaths);
+}
+
+export function getRunExtensionLabel(filename: string | null): string {
+  if (!filename) return "Run File";
+  const det = detectLanguageClient(filename);
+  const ext = det.normalized_extension;
+  if (det.source === "extension" && det.language.runnable) {
+    return `Run ${det.language.display_name} File${ext ? ` (${ext})` : ""}`;
+  }
+  return `Run ${ext || filename} File`;
+}
