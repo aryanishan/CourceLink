@@ -314,6 +314,22 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 		}
 	}
 
+	// Java requires a public class to be declared in a file named <ClassName>.java.
+	// Align the staged filename inside the isolated temp workDir cleanly if they differ.
+	if lang.LanguageID == "java" {
+		if pubCls := extractJavaPublicClass(targetContent); pubCls != "" {
+			desiredName := pubCls + ".java"
+			if filepath.Base(targetAbs) != desiredName {
+				desiredAbs := filepath.Join(filepath.Dir(targetAbs), desiredName)
+				if err := os.WriteFile(desiredAbs, targetBytes, 0o644); err == nil {
+					_ = os.Remove(targetAbs)
+					targetAbs = desiredAbs
+					targetClean = desiredName
+				}
+			}
+		}
+	}
+
 	// Build compile/run steps strictly from server allowlisted LanguageSpec
 	debugMode := strings.EqualFold(mode, "debug")
 	traceFile := filepath.Join(workDir, "_courcelink_trace.json")
@@ -548,6 +564,11 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 			return nil, nil, errors.New("managed JDK (javac/java) not available on host")
 		}
 		className := strings.TrimSuffix(filepath.Base(targetAbs), filepath.Ext(targetAbs))
+		if srcBytes, rErr := os.ReadFile(targetAbs); rErr == nil {
+			if mainCls := extractJavaMainClass(string(srcBytes)); mainCls != "" {
+				className = mainCls
+			}
+		}
 		comp := []string{javac}
 		if debugMode {
 			comp = append(comp, "-g")
@@ -1081,6 +1102,32 @@ func extractJavaPublicClass(content string) string {
 		return ""
 	}
 	return rest[:end]
+}
+
+func extractJavaMainClass(content string) string {
+	if pub := extractJavaPublicClass(content); pub != "" {
+		return pub
+	}
+	mainIdx := strings.Index(content, "static void main")
+	searchRegion := content
+	if mainIdx > 0 {
+		searchRegion = content[:mainIdx]
+	}
+	lastClass := ""
+	offset := 0
+	for {
+		idx := strings.Index(searchRegion[offset:], "class ")
+		if idx < 0 {
+			break
+		}
+		rest := strings.TrimSpace(searchRegion[offset+idx+len("class "):])
+		end := strings.IndexAny(rest, " \t\r\n{<")
+		if end > 0 {
+			lastClass = rest[:end]
+		}
+		offset += idx + len("class ")
+	}
+	return lastClass
 }
 
 func runGDBLineTrace(ctx context.Context, workDir, binOut, targetAbs, stdinData string, breakpoints []int) string {
