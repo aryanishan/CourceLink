@@ -14,7 +14,17 @@ import type {
   WorkspaceFile,
 } from "@/types/ide";
 
-export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
+export function getApiBase(): string {
+  if (process.env.NEXT_PUBLIC_API_BASE_URL) {
+    return process.env.NEXT_PUBLIC_API_BASE_URL;
+  }
+  if (typeof window !== "undefined") {
+    return `${window.location.protocol}//${window.location.hostname}:8080`;
+  }
+  return "http://localhost:8080";
+}
+
+export const API_BASE = getApiBase();
 
 function getToken(): string | null {
   if (typeof window === "undefined") return null;
@@ -40,7 +50,7 @@ async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
     headers["Authorization"] = `Bearer ${token}`;
   }
 
-  const res = await fetch(`${API_BASE}${path}`, {
+  const res = await fetch(`${getApiBase()}${path}`, {
     ...init,
     headers,
     credentials: "include",
@@ -131,7 +141,7 @@ export const api = {
   cancelExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}/cancel`, { method: "POST" }),
   streamExecutionUrl: (id: string) => {
     const token = getToken() || "";
-    return `${API_BASE}/v1/executions/${id}/stream?token=${encodeURIComponent(token)}`;
+    return `${getApiBase()}/v1/executions/${id}/stream?token=${encodeURIComponent(token)}`;
   },
 
   // SQL Sessions & Practice
