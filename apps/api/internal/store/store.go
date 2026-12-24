@@ -908,3 +908,48 @@ func truncate(s string, max int) string {
 	}
 	return s[:max]
 }
+
+// CleanupMissingStarterFiles removes broken dummy starter rows whose object blobs are missing on disk.
+func (s *Store) CleanupMissingStarterFiles() {
+	rows, err := s.db.Query(s.q(`SELECT id FROM projects WHERE name = ?`), "Polyglot + SQL Starter")
+	if err != nil {
+		return
+	}
+	var projIDs []string
+	for rows.Next() {
+		var id string
+		if rows.Scan(&id) == nil {
+			projIDs = append(projIDs, id)
+		}
+	}
+	rows.Close()
+
+	for _, pid := range projIDs {
+		frows, err := s.db.Query(s.q(`SELECT id, object_key FROM project_files WHERE project_id = ?`), pid)
+		if err != nil {
+			continue
+		}
+		type pf struct{ id, key string }
+		var items []pf
+		for frows.Next() {
+			var it pf
+			if frows.Scan(&it.id, &it.key) == nil {
+				items = append(items, it)
+			}
+		}
+		frows.Close()
+
+		removedAll := len(items) > 0
+		for _, it := range items {
+			full := filepath.Join(s.objectDir, filepath.FromSlash(it.key))
+			if _, statErr := os.Stat(full); os.IsNotExist(statErr) {
+				_, _ = s.db.Exec(s.q(`DELETE FROM project_files WHERE id = ?`), it.id)
+			} else {
+				removedAll = false
+			}
+		}
+		if removedAll {
+			_, _ = s.db.Exec(s.q(`UPDATE projects SET name = ? WHERE id = ?`), "Workspace", pid)
+		}
+	}
+}
