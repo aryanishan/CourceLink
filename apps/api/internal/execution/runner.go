@@ -3,6 +3,7 @@ package execution
 import (
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -65,10 +66,19 @@ var ErrConcurrencyLimit = errors.New("concurrent execution limit reached for use
 
 func (m *Manager) Submit(req SubmitRequest) (models.ExecutionJob, error) {
 	fileNames := make([]string, 0, len(req.Files))
+	targetContent := ""
 	for _, f := range req.Files {
 		fileNames = append(fileNames, f.Path)
+		if filepath.ToSlash(f.Path) == filepath.ToSlash(req.TargetPath) || f.Path == req.TargetPath {
+			targetContent = f.Content
+		}
 	}
-	detected := registry.DetectByFilename(req.TargetPath, fileNames)
+	var detected registry.DetectionResult
+	if strings.EqualFold(req.Mode, "run_code") {
+		detected = registry.DetectByContent(targetContent, req.TargetPath, fileNames)
+	} else {
+		detected = registry.DetectByFilename(req.TargetPath, fileNames)
+	}
 	if !detected.Language.Runnable {
 		return models.ExecutionJob{}, fmt.Errorf("file type %q (%s) is not runnable on server workers", detected.NormalizedExt, detected.Language.DisplayName)
 	}
@@ -240,6 +250,36 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	}
 	targetAbs := filepath.Join(workDir, filepath.FromSlash(targetClean))
 
+	// When mode is "run_code" (ignore extension), stage a temp execution file with the detected extension
+	// if the original extension does not belong to the detected language.
+	targetBytes, _ := os.ReadFile(targetAbs)
+	targetContent := string(targetBytes)
+	if strings.EqualFold(mode, "run_code") && len(lang.Extensions) > 0 {
+		origExt := strings.ToLower(filepath.Ext(targetAbs))
+		matchesExt := false
+		for _, ex := range lang.Extensions {
+			if strings.ToLower(ex) == origExt {
+				matchesExt = true
+				break
+			}
+		}
+		if !matchesExt {
+			altName := "_courcelink_run" + lang.Extensions[0]
+			if lang.LanguageID == "java" {
+				clsName := extractJavaPublicClass(targetContent)
+				if clsName == "" {
+					clsName = "Main"
+				}
+				altName = clsName + ".java"
+			}
+			altAbs := filepath.Join(workDir, altName)
+			if err := os.WriteFile(altAbs, targetBytes, 0o644); err == nil {
+				targetAbs = altAbs
+				targetClean = altName
+			}
+		}
+	}
+
 	// Build compile/run steps strictly from server allowlisted LanguageSpec
 	debugMode := strings.EqualFold(mode, "debug")
 	traceFile := filepath.Join(workDir, "_courcelink_trace.json")
@@ -309,8 +349,21 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	}
 
 	if debugMode {
+		emittedTrace := false
 		if traceBytes, readErr := os.ReadFile(traceFile); readErr == nil && len(traceBytes) > 0 {
 			aj.emit(StreamEvent{Type: "debug", Status: "trace", Payload: string(traceBytes)})
+			emittedTrace = true
+		}
+		if !emittedTrace && (lang.LanguageID == "cpp" || lang.LanguageID == "c") && runErr == nil && len(runCmd) > 0 {
+			if gdbTrace := runGDBLineTrace(ctx, workDir, runCmd[0], targetAbs, stdinData, breakpoints); gdbTrace != "" {
+				aj.emit(StreamEvent{Type: "debug", Status: "trace", Payload: gdbTrace})
+				emittedTrace = true
+			}
+		}
+		if !emittedTrace && runErr == nil {
+			if fallbackTrace := buildSourceLineTrace(targetContent, lang.LanguageID, stdoutStr, breakpoints); fallbackTrace != "" {
+				aj.emit(StreamEvent{Type: "debug", Status: "trace", Payload: fallbackTrace})
+			}
 		}
 	}
 
@@ -520,6 +573,14 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+func jsonMarshalTrace(steps interface{}) (string, error) {
+	b, err := json.Marshal(map[string]interface{}{"steps": steps})
+	if err != nil {
+		return "", err
+	}
+	return string(b), nil
+}
+
 func intsToJSON(nums []int) string {
 	if len(nums) == 0 {
 		return "[]"
@@ -532,11 +593,30 @@ func intsToJSON(nums []int) string {
 }
 
 func writePythonDebugWrapper(wrapperPath, targetAbs, traceFile string, breakpoints []int) error {
-	script := fmt.Sprintf(`import json, os, sys
+	script := fmt.Sprintf(`import io, json, os, sys
 _TARGET = os.path.abspath(%q)
 _TRACE_OUT = %q
 _BPS = set(%s)
 _STEPS = []
+_REAL_STDOUT = sys.stdout
+_SOURCE_LINES = []
+try:
+    with open(_TARGET, "r", encoding="utf-8") as _sf:
+        _SOURCE_LINES = _sf.read().splitlines()
+except Exception:
+    pass
+
+class _TeeStdout(io.TextIOBase):
+    def __init__(self):
+        self.pending = ""
+    def write(self, s):
+        self.pending += s
+        return _REAL_STDOUT.write(s)
+    def flush(self):
+        _REAL_STDOUT.flush()
+
+_TEE = _TeeStdout()
+sys.stdout = _TEE
 
 def _safe_repr(v):
     try:
@@ -548,9 +628,20 @@ def _safe_repr(v):
 def _tracer(frame, event, arg):
     if event == "line" and os.path.abspath(frame.f_code.co_filename) == _TARGET:
         ln = frame.f_lineno
-        if (not _BPS or ln in _BPS) and len(_STEPS) < 80:
-            locs = {k: _safe_repr(v) for k, v in frame.f_locals.items() if not k.startswith("__")}
-            _STEPS.append({"line": ln, "function": frame.f_code.co_name, "locals": locs, "hit_breakpoint": ln in _BPS})
+        if _STEPS and _TEE.pending:
+            _STEPS[-1]["stdout"] = _STEPS[-1].get("stdout", "") + _TEE.pending
+            _TEE.pending = ""
+        if len(_STEPS) < 250:
+            locs = {k: _safe_repr(v) for k, v in frame.f_locals.items() if not k.startswith("__") and not callable(v)}
+            code_txt = _SOURCE_LINES[ln - 1].strip() if 0 < ln <= len(_SOURCE_LINES) else ""
+            _STEPS.append({
+                "line": ln,
+                "function": frame.f_code.co_name,
+                "locals": locs,
+                "hit_breakpoint": ln in _BPS,
+                "code": code_txt,
+                "stdout": ""
+            })
     return _tracer
 
 sys.settrace(_tracer)
@@ -560,6 +651,10 @@ try:
     exec(_code, {"__name__": "__main__", "__file__": _TARGET})
 finally:
     sys.settrace(None)
+    if _STEPS and _TEE.pending:
+        _STEPS[-1]["stdout"] = _STEPS[-1].get("stdout", "") + _TEE.pending
+        _TEE.pending = ""
+    sys.stdout = _REAL_STDOUT
     try:
         with open(_TRACE_OUT, "w", encoding="utf-8") as _tf:
             json.dump({"steps": _STEPS}, _tf)
@@ -567,4 +662,167 @@ finally:
         pass
 `, targetAbs, traceFile, intsToJSON(breakpoints))
 	return os.WriteFile(wrapperPath, []byte(script), 0o644)
+}
+
+func extractJavaPublicClass(content string) string {
+	idx := strings.Index(content, "public class ")
+	if idx < 0 {
+		return ""
+	}
+	rest := strings.TrimSpace(content[idx+len("public class "):])
+	end := strings.IndexAny(rest, " \t\r\n{<")
+	if end <= 0 {
+		return ""
+	}
+	return rest[:end]
+}
+
+func runGDBLineTrace(ctx context.Context, workDir, binOut, targetAbs, stdinData string, breakpoints []int) string {
+	gdbBin := findFirstBinary("gdb")
+	if gdbBin == "" {
+		return ""
+	}
+	baseTarget := filepath.Base(targetAbs)
+	var script strings.Builder
+	script.WriteString("set pagination off\n")
+	script.WriteString("set confirm off\n")
+	script.WriteString("set print pretty off\n")
+	script.WriteString("break main\n")
+	if stdinData != "" {
+		stdinFile := filepath.Join(workDir, "_courcelink_stdin.txt")
+		_ = os.WriteFile(stdinFile, []byte(stdinData), 0o644)
+		script.WriteString("run < \"" + filepath.ToSlash(stdinFile) + "\"\n")
+	} else {
+		script.WriteString("run\n")
+	}
+	for i := 0; i < 60; i++ {
+		script.WriteString("echo __STEP__\\n\n")
+		script.WriteString("frame\n")
+		script.WriteString("info locals\n")
+		script.WriteString("next\n")
+	}
+	script.WriteString("quit\n")
+
+	gdbFile := filepath.Join(workDir, "_courcelink_gdb.txt")
+	if err := os.WriteFile(gdbFile, []byte(script.String()), 0o644); err != nil {
+		return ""
+	}
+
+	gctx, cancel := context.WithTimeout(ctx, 4*time.Second)
+	defer cancel()
+	cmd := exec.CommandContext(gctx, gdbBin, "-q", "-batch", "-x", gdbFile, binOut)
+	cmd.Dir = workDir
+	cmd.Env = sandboxedEnv(workDir)
+	var out bytes.Buffer
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+	_ = cmd.Run()
+
+	bpMap := make(map[int]bool, len(breakpoints))
+	for _, b := range breakpoints {
+		bpMap[b] = true
+	}
+
+	srcBytes, _ := os.ReadFile(targetAbs)
+	srcLines := strings.Split(strings.ReplaceAll(string(srcBytes), "\r\n", "\n"), "\n")
+
+	rawSteps := strings.Split(out.String(), "__STEP__")
+	type stepObj struct {
+		Line          int               `json:"line"`
+		Function      string            `json:"function"`
+		Locals        map[string]string `json:"locals"`
+		HitBreakpoint bool              `json:"hit_breakpoint"`
+		Code          string            `json:"code"`
+	}
+	var parsed []stepObj
+	for _, blk := range rawSteps[1:] {
+		lines := strings.Split(blk, "\n")
+		fn := "main"
+		ln := 0
+		locals := map[string]string{}
+		for _, l := range lines {
+			tl := strings.TrimSpace(l)
+			if strings.Contains(tl, baseTarget+":") {
+				idx := strings.LastIndex(tl, ":")
+				numStr := strings.TrimSpace(tl[idx+1:])
+				var n int
+				if _, scanErr := fmt.Sscanf(numStr, "%d", &n); scanErr == nil && n > 0 {
+					ln = n
+				}
+				if fields := strings.Fields(tl); len(fields) >= 2 && strings.HasPrefix(fields[0], "#") {
+					fn = fields[1]
+				}
+			} else if strings.Contains(tl, " = ") && !strings.HasPrefix(tl, "Single stepping") && !strings.HasPrefix(tl, "Breakpoint") {
+				eqIdx := strings.Index(tl, " = ")
+				if eqIdx > 0 {
+					k := strings.TrimSpace(tl[:eqIdx])
+					v := strings.TrimSpace(tl[eqIdx+3:])
+					if k != "" && !strings.Contains(k, " ") {
+						locals[k] = v
+					}
+				}
+			}
+		}
+		if ln > 0 {
+			codeTxt := ""
+			if ln <= len(srcLines) {
+				codeTxt = strings.TrimSpace(srcLines[ln-1])
+			}
+			parsed = append(parsed, stepObj{
+				Line:          ln,
+				Function:      fn,
+				Locals:        locals,
+				HitBreakpoint: bpMap[ln],
+				Code:          codeTxt,
+			})
+		}
+	}
+	if len(parsed) == 0 {
+		return ""
+	}
+	b, err := jsonMarshalTrace(parsed)
+	if err != nil {
+		return ""
+	}
+	return b
+}
+
+func buildSourceLineTrace(content, langID, stdoutStr string, breakpoints []int) string {
+	lines := strings.Split(strings.ReplaceAll(content, "\r\n", "\n"), "\n")
+	bpMap := make(map[int]bool, len(breakpoints))
+	for _, b := range breakpoints {
+		bpMap[b] = true
+	}
+	type stepObj struct {
+		Line          int               `json:"line"`
+		Function      string            `json:"function"`
+		Locals        map[string]string `json:"locals"`
+		HitBreakpoint bool              `json:"hit_breakpoint"`
+		Code          string            `json:"code"`
+		Stdout        string            `json:"stdout,omitempty"`
+	}
+	var steps []stepObj
+	fn := "<module>"
+	if langID == "cpp" || langID == "c" || langID == "java" || langID == "go" || langID == "rust" {
+		fn = "main"
+	}
+	for i, raw := range lines {
+		ln := i + 1
+		tr := strings.TrimSpace(raw)
+		if tr == "" || tr == "{" || tr == "}" || strings.HasPrefix(tr, "//") || strings.HasPrefix(tr, "#include") || strings.HasPrefix(tr, "using namespace") || strings.HasPrefix(tr, "import ") || strings.HasPrefix(tr, "package ") || strings.HasPrefix(tr, "/*") || strings.HasPrefix(tr, "*") {
+			continue
+		}
+		steps = append(steps, stepObj{
+			Line:          ln,
+			Function:      fn,
+			Locals:        map[string]string{},
+			HitBreakpoint: bpMap[ln],
+			Code:          tr,
+		})
+	}
+	if len(steps) > 0 && stdoutStr != "" {
+		steps[len(steps)-1].Stdout = stdoutStr
+	}
+	b, _ := jsonMarshalTrace(steps)
+	return b
 }
