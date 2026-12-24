@@ -404,10 +404,11 @@ func (s *Store) GetProjectFile(projectID, relPath string) (models.ProjectFile, e
 		return f, err
 	}
 	content, err := s.readObject(f.ObjectKey)
-	if err != nil {
-		return f, err
+	if err == nil {
+		f.Content = content
+	} else {
+		f.Content = ""
 	}
-	f.Content = content
 	return f, nil
 }
 
