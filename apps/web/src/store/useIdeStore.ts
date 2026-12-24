@@ -347,15 +347,26 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       }));
     }
     if (screen === "sql" || screen === "practice") {
-      set({ activeMode: "sql", activityView: "sql" });
-      if (!get().sqlEngineReady && !get().sqlEngineLoading) {
-        void get().initSqlLab();
+      // Open/activate a .sql file in the unified editor so SQL behaves just like any other language
+      const sqlFile = get().files.find((f) => f.path.toLowerCase().endsWith(".sql"));
+      if (sqlFile) {
+        get().selectFile(sqlFile.path);
+      } else {
+        set({ activeMode: "sql", activityView: "sql" });
+        if (!get().sqlEngineReady && !get().sqlEngineLoading) {
+          void get().initSqlLab();
+        }
       }
       if (screen === "practice") {
         set({ showChallengePanel: true });
       }
     } else if (screen === "editor") {
-      set({ activeMode: "code" });
+      const curPath = get().activeFilePath;
+      if (curPath) {
+        get().selectFile(curPath);
+      } else {
+        set({ activeMode: "code" });
+      }
     } else if (screen === "profile") {
       void get().loadProfileStats();
     }
@@ -369,11 +380,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       screenHistory: nextHist,
       activeScreen: target,
     });
-    if (target === "sql" || target === "practice") {
-      set({ activeMode: "sql", activityView: "sql" });
-    } else if (target === "editor") {
-      set({ activeMode: "code" });
-    } else if (target === "profile") {
+    if (target === "profile") {
       void get().loadProfileStats();
     }
   },
@@ -411,9 +418,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set({ sidebarOpen: false });
       return;
     }
-    const nextMode: ActiveMode = view === "sql" ? "sql" : view === "explorer" ? "code" : cur.activeMode;
-    set({ activityView: view, sidebarOpen: true, activeMode: nextMode });
-    if (nextMode === "sql" && !cur.sqlEngineReady && !cur.sqlEngineLoading) {
+    set({ activityView: view, sidebarOpen: true });
+    if (view === "sql" && !cur.sqlEngineReady && !cur.sqlEngineLoading) {
       void get().initSqlLab();
     }
   },
@@ -498,14 +504,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   selectFile: (path) => {
+    const det = detectLanguageClient(path);
+    const isSql = det.language.language_id === "sql";
+    const fileObj = get().files.find((x) => x.path === path);
     set((s) => ({
       activeFilePath: path,
       openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
+      activeMode: isSql ? "sql" : "code",
+      sqlContent: isSql && fileObj ? fileObj.content : s.sqlContent,
     }));
-    const det = detectLanguageClient(path);
-    if (det.language.language_id === "sql") {
-      const f = get().files.find((x) => x.path === path);
-      if (f) set({ sqlContent: f.content });
+    if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
+      void get().initSqlLab();
     }
   },
 
@@ -514,7 +523,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       const nextTabs = s.openTabs.filter((t) => t !== path);
       const nextActive =
         s.activeFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : s.activeFilePath;
-      return { openTabs: nextTabs, activeFilePath: nextActive };
+      const isSql = nextActive ? detectLanguageClient(nextActive).language.language_id === "sql" : false;
+      return {
+        openTabs: nextTabs,
+        activeFilePath: nextActive,
+        activeMode: isSql ? "sql" : "code",
+      };
     });
   },
 
@@ -547,12 +561,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       newFile.content_hash = res.file.content_hash;
     }
 
+    const isSql = det.language.language_id === "sql";
     set((s) => ({
       files: [...s.files, newFile].sort((a, b) => a.path.localeCompare(b.path)),
       openTabs: [...s.openTabs, clean],
       activeFilePath: clean,
+      activeMode: isSql ? "sql" : "code",
+      sqlContent: isSql ? initialContent : s.sqlContent,
       saveStatus: "saved",
     }));
+    if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
+      void get().initSqlLab();
+    }
   },
 
   renameFile: async (oldPath, newPath) => {
@@ -1126,7 +1146,9 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setSqlContent: (sql) => set({ sqlContent: sql }),
 
   runSqlQuery: async (overrideSql) => {
-    const sqlText = overrideSql ?? get().sqlContent;
+    const activeFile = get().files.find((f) => f.path === get().activeFilePath);
+    const activeFileIsSql = activeFile?.path.toLowerCase().endsWith(".sql");
+    const sqlText = overrideSql ?? (activeFileIsSql && activeFile ? activeFile.content : get().sqlContent);
     const { sqlEngine, sqliteSessionId } = get();
     set({ isRunningSql: true, bottomCollapsed: false });
 
@@ -1227,23 +1249,35 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       set({ activeChallenge: null, lastAttempt: null });
       return;
     }
-    set({
+    const challengePath = `${challenge.id}.sql`;
+    const existing = get().files.find((f) => f.path === challengePath);
+    if (!existing) {
+      await get().createFile(challengePath);
+    }
+    get().updateFileContent(challengePath, challenge.starter_sql);
+    set((s) => ({
       activeChallenge: challenge,
       lastAttempt: null,
       sqlContent: challenge.starter_sql,
       selectedDatasetId: challenge.dataset_id,
       showChallengePanel: false,
       activeMode: "sql",
-    });
+      activeScreen: "editor",
+      activeFilePath: challengePath,
+      openTabs: s.openTabs.includes(challengePath) ? s.openTabs : [...s.openTabs, challengePath],
+    }));
     await get().initSqlLab();
   },
 
   submitChallengeAttempt: async () => {
-    const { activeChallenge, sqlContent } = get();
+    const { activeChallenge, sqlContent, activeFilePath, files } = get();
     if (!activeChallenge) return;
+    const activeFile = files.find((f) => f.path === activeFilePath);
+    const submittedSql =
+      activeFile && activeFile.path.toLowerCase().endsWith(".sql") ? activeFile.content : sqlContent;
     set({ isRunningSql: true, bottomCollapsed: false });
     try {
-      const { attempt } = await api.submitChallenge(activeChallenge.id, sqlContent);
+      const { attempt } = await api.submitChallenge(activeChallenge.id, submittedSql);
       set((s) => ({
         isRunningSql: false,
         lastAttempt: attempt,
