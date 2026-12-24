@@ -260,7 +260,7 @@ export function CodeEditorPane() {
     : null;
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 bg-[#0a0c10]">
+    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0a0c10]">
       <style>{`
         .courcelink-bp-dot {
           background: #FF7A8A;
@@ -514,8 +514,8 @@ export function CodeEditorPane() {
       )}
 
       {/* Monaco Editor (with optional Split Right group) */}
-      <div className="flex-1 min-h-0 flex relative">
-        <div className="flex-1 min-w-0 relative">
+      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+        <div className="flex-1 min-w-0 min-h-0 relative">
           {!activeFile && !isSqlFile ? (
             <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
               <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
@@ -524,71 +524,75 @@ export function CodeEditorPane() {
               </p>
             </div>
           ) : (
-            <Editor
-              height="100%"
-              theme="universal-ide-theme"
-              language={editorLanguage}
-              value={editorValue}
-              onMount={handleMount}
-              onChange={(val) => {
-                const next = val ?? "";
-                if (activeFile) {
-                  updateFileContent(activeFile.path, next);
-                  if (isSqlFile) setSqlContent(next);
-                  const pos = editorRef.current?.getPosition?.();
-                  if (pos) {
-                    editorBridge.recordEditLocation({
-                      path: activeFile.path,
-                      line: pos.lineNumber,
-                      column: pos.column,
-                    });
+            <div className="absolute inset-0">
+              <Editor
+                height="100%"
+                theme="universal-ide-theme"
+                language={editorLanguage}
+                value={editorValue}
+                onMount={handleMount}
+                onChange={(val) => {
+                  const next = val ?? "";
+                  if (activeFile) {
+                    updateFileContent(activeFile.path, next);
+                    if (isSqlFile) setSqlContent(next);
+                    const pos = editorRef.current?.getPosition?.();
+                    if (pos) {
+                      editorBridge.recordEditLocation({
+                        path: activeFile.path,
+                        line: pos.lineNumber,
+                        column: pos.column,
+                      });
+                    }
+                  } else if (isSqlFile) {
+                    setSqlContent(next);
                   }
-                } else if (isSqlFile) {
-                  setSqlContent(next);
-                }
-              }}
-              options={{
-                fontSize: 13.5,
-                lineHeight: 20,
-                fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-                fontLigatures: false,
-                minimap: { enabled: minimapEnabled },
-                glyphMargin: true,
-                scrollBeyondLastLine: false,
-                automaticLayout: true,
-                tabSize: 4,
-                wordWrap: wordWrap ? "on" : "off",
-                columnSelection,
-                multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
-                renderLineHighlight: "line",
-                padding: { top: 12 },
-                overviewRulerBorder: false,
-              }}
-            />
+                }}
+                options={{
+                  fontSize: 13.5,
+                  lineHeight: 20,
+                  fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                  fontLigatures: false,
+                  minimap: { enabled: minimapEnabled },
+                  glyphMargin: true,
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                  tabSize: 4,
+                  wordWrap: wordWrap ? "on" : "off",
+                  columnSelection,
+                  multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
+                  renderLineHighlight: "line",
+                  padding: { top: 12 },
+                  overviewRulerBorder: false,
+                }}
+              />
+            </div>
           )}
         </div>
 
         {editorSplitRight && secondSplitFile && (
-          <div className="w-[45%] border-l border-[#232834] flex flex-col min-w-0 bg-[#0a0c10]">
-            <div className="h-[32px] px-3 bg-[#11141a] border-b border-[#232834] flex items-center justify-between text-[12px] font-mono text-[#8b949e]">
+          <div className="w-[45%] border-l border-[#232834] flex flex-col min-w-0 min-h-0 bg-[#0a0c10]">
+            <div className="h-[32px] px-3 bg-[#11141a] border-b border-[#232834] flex items-center justify-between text-[12px] font-mono text-[#8b949e] shrink-0">
               <span>Split: {secondSplitFile.path}</span>
             </div>
-            <div className="flex-1 min-h-0">
-              <Editor
-                height="100%"
-                theme="universal-ide-theme"
-                language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
-                value={secondSplitFile.content}
-                onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
-                options={{
-                  fontSize: 13,
-                  lineHeight: 19,
-                  fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-                  minimap: { enabled: false },
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                }}
-              />
+            <div className="flex-1 min-h-0 relative">
+              <div className="absolute inset-0">
+                <Editor
+                  height="100%"
+                  theme="universal-ide-theme"
+                  language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
+                  value={secondSplitFile.content}
+                  onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
+                  options={{
+                    fontSize: 13,
+                    lineHeight: 19,
+                    fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                    minimap: { enabled: false },
+                    scrollBeyondLastLine: false,
+                    automaticLayout: true,
+                  }}
+                />
+              </div>
             </div>
           </div>
         )}
