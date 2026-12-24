@@ -1,0 +1,179 @@
+import type {
+  ChallengeAttempt,
+  DatasetDefinition,
+  DetectionResult,
+  ExecutionJob,
+  LanguageSpec,
+  Project,
+  SQLChallenge,
+  SQLEngineInfo,
+  SQLQueryResult,
+  SQLTableSchema,
+  SyncConflict,
+  User,
+  WorkspaceFile,
+} from "@/types/ide";
+
+export const API_BASE = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8080";
+
+function getToken(): string | null {
+  if (typeof window === "undefined") return null;
+  return localStorage.getItem("courcelink_token");
+}
+
+export function setToken(token: string | null) {
+  if (typeof window === "undefined") return;
+  if (token) {
+    localStorage.setItem("courcelink_token", token);
+  } else {
+    localStorage.removeItem("courcelink_token");
+  }
+}
+
+async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const token = getToken();
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json",
+    ...(init.headers as Record<string, string> | undefined),
+  };
+  if (token) {
+    headers["Authorization"] = `Bearer ${token}`;
+  }
+
+  const res = await fetch(`${API_BASE}${path}`, {
+    ...init,
+    headers,
+    credentials: "include",
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const err = new Error(data.error || `Request failed (${res.status})`) as Error & {
+      status?: number;
+      data?: unknown;
+    };
+    err.status = res.status;
+    err.data = data;
+    throw err;
+  }
+  return data as T;
+}
+
+export const api = {
+  // Auth
+  demoLogin: () => apiFetch<{ user: User; token: string }>("/v1/auth/demo", { method: "POST" }),
+  register: (email: string, name: string, password: string) =>
+    apiFetch<{ user: User; token: string }>("/v1/auth/register", {
+      method: "POST",
+      body: JSON.stringify({ email, name, password }),
+    }),
+  login: (email: string, password: string) =>
+    apiFetch<{ user: User; token: string }>("/v1/auth/login", {
+      method: "POST",
+      body: JSON.stringify({ email, password }),
+    }),
+  logout: () => apiFetch<{ status: string }>("/v1/auth/logout", { method: "POST" }),
+  me: () => apiFetch<{ user: User }>("/v1/me"),
+
+  // Registry & Metadata
+  listLanguages: () => apiFetch<{ registry_version: string; languages: LanguageSpec[] }>("/v1/languages"),
+  detectLanguage: (filename: string, projectFiles: string[]) =>
+    apiFetch<DetectionResult>(
+      `/v1/languages/detect?filename=${encodeURIComponent(filename)}&project_files=${encodeURIComponent(projectFiles.join(","))}`
+    ),
+  listSQLEngines: () => apiFetch<{ engines: SQLEngineInfo[] }>("/v1/sql/engines"),
+  listDatasets: () => apiFetch<{ datasets: DatasetDefinition[] }>("/v1/sql/datasets"),
+
+  // Projects & Files
+  listProjects: () => apiFetch<{ projects: Project[] }>("/v1/projects"),
+  createProject: (name: string, description: string, workspace_type: string, template: string) =>
+    apiFetch<{ project: Project; files: WorkspaceFile[] }>("/v1/projects", {
+      method: "POST",
+      body: JSON.stringify({ name, description, workspace_type, template }),
+    }),
+  getProject: (id: string) => apiFetch<{ project: Project; files: WorkspaceFile[] }>(`/v1/projects/${id}`),
+  deleteProject: (id: string) => apiFetch<{ status: string }>(`/v1/projects/${id}`, { method: "DELETE" }),
+  putFile: (projectId: string, path: string, content: string, expectedVersion = 0) =>
+    apiFetch<{ file: WorkspaceFile; detection: DetectionResult }>(
+      `/v1/projects/${projectId}/files/${encodeURI(path)}`,
+      {
+        method: "PUT",
+        body: JSON.stringify({ content, expected_version: expectedVersion }),
+      }
+    ),
+  deleteFile: (projectId: string, path: string) =>
+    apiFetch<{ status: string }>(`/v1/projects/${projectId}/files/${encodeURI(path)}`, {
+      method: "DELETE",
+    }),
+  importFiles: (name: string, files: { path: string; content: string }[], projectId?: string) =>
+    apiFetch<{ project_id: string; imported_count: number; files: WorkspaceFile[] }>("/v1/files/import", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId, name, files }),
+    }),
+
+  // Code Execution
+  submitExecution: (
+    projectId: string,
+    targetPath: string,
+    stdin: string,
+    inlineFiles?: { path: string; content: string }[]
+  ) =>
+    apiFetch<{ job: ExecutionJob }>("/v1/executions", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: projectId,
+        target_path: targetPath,
+        stdin,
+        files: inlineFiles,
+      }),
+    }),
+  getExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}`),
+  cancelExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}/cancel`, { method: "POST" }),
+  streamExecutionUrl: (id: string) => {
+    const token = getToken() || "";
+    return `${API_BASE}/v1/executions/${id}/stream?token=${encodeURIComponent(token)}`;
+  },
+
+  // SQL Sessions & Practice
+  createSQLSession: (engineId: string, datasetId: string) =>
+    apiFetch<{ session: { id: string; engine_id: string; dataset_id: string } }>("/v1/sql/sessions", {
+      method: "POST",
+      body: JSON.stringify({ engine_id: engineId, dataset_id: datasetId }),
+    }),
+  resetSQLSession: (sessionId: string, datasetId?: string) =>
+    apiFetch<{ session: { id: string } }>(`/v1/sql/sessions/${sessionId}/reset`, {
+      method: "POST",
+      body: JSON.stringify({ dataset_id: datasetId }),
+    }),
+  runSQLQuery: (sessionId: string, sql: string) =>
+    apiFetch<{ result: SQLQueryResult }>(`/v1/sql/sessions/${sessionId}/queries`, {
+      method: "POST",
+      body: JSON.stringify({ sql }),
+    }),
+  getSQLSchema: (sessionId: string) =>
+    apiFetch<{ tables: SQLTableSchema[] }>(`/v1/sql/sessions/${sessionId}/schema`),
+  previewSQLTable: (sessionId: string, table: string) =>
+    apiFetch<{ result: SQLQueryResult }>(`/v1/sql/sessions/${sessionId}/tables/${encodeURIComponent(table)}/preview`),
+  listChallenges: () => apiFetch<{ challenges: SQLChallenge[] }>("/v1/sql/challenges"),
+  submitChallenge: (challengeId: string, sql: string) =>
+    apiFetch<{ attempt: ChallengeAttempt }>(`/v1/sql/challenges/${challengeId}/attempts`, {
+      method: "POST",
+      body: JSON.stringify({ sql }),
+    }),
+
+  // Sync
+  syncPush: (
+    projectId: string,
+    files: { path: string; content: string; base_version: number; local_hash: string }[],
+    force = false
+  ) =>
+    apiFetch<{ pushed: WorkspaceFile[]; conflicts: SyncConflict[] }>("/v1/sync/push", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId, files, force }),
+    }),
+  syncPull: (projectId: string) =>
+    apiFetch<{ project: Project; files: WorkspaceFile[] }>("/v1/sync/pull", {
+      method: "POST",
+      body: JSON.stringify({ project_id: projectId }),
+    }),
+};
