@@ -180,3 +180,45 @@ type UsageEvent struct {
 	Units        float64   `json:"units"`
 	CreatedAt    time.Time `json:"created_at"`
 }
+
+type LanguageUsageStat struct {
+	LanguageID string `json:"language_id"`
+	Label      string `json:"label"`
+	Ext        string `json:"ext"`
+	Runs       int    `json:"runs"`
+}
+
+type HeatmapDay struct {
+	Date  string `json:"date"`
+	Count int    `json:"count"`
+}
+
+type TopicProgress struct {
+	Topic  string `json:"topic"`
+	Solved int    `json:"solved"`
+	Total  int    `json:"total"`
+}
+
+type RecentActivityItem struct {
+	ID        string    `json:"id"`
+	Ext       string    `json:"ext"`
+	Title     string    `json:"title"`
+	Outcome   string    `json:"outcome"`
+	Ok        bool      `json:"ok"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+type ProfileStats struct {
+	TotalRuns        int                  `json:"total_runs"`
+	CodeRuns         int                  `json:"code_runs"`
+	SQLQueries       int                  `json:"sql_queries"`
+	ChallengesSolved int                  `json:"challenges_solved"`
+	TotalChallenges  int                  `json:"total_challenges"`
+	ProjectsCount    int                  `json:"projects_count"`
+	DayStreak        int                  `json:"day_streak"`
+	ActiveDays       int                  `json:"active_days"`
+	Heatmap          []HeatmapDay         `json:"heatmap"`
+	Languages        []LanguageUsageStat  `json:"languages"`
+	TopicProgress    []TopicProgress      `json:"topic_progress"`
+	RecentActivity   []RecentActivityItem `json:"recent_activity"`
+}
