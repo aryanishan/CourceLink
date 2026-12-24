@@ -903,6 +903,10 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   saveFile: async (targetPath) => {
+    if (autosaveTimer) {
+      clearTimeout(autosaveTimer);
+      autosaveTimer = null;
+    }
     const path = targetPath || get().activeFilePath;
     if (!path) return;
     const file = get().files.find((f) => f.path === path);
@@ -1118,10 +1122,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     });
 
     try {
-      const inlineFiles =
-        workspaceMode === "local" || !activeProject
-          ? files.map((f) => ({ path: f.path, content: f.content }))
-          : undefined;
+      // Always send current editor buffers so execution reflects exact code written in the editor
+      const inlineFiles = files.map((f) => ({ path: f.path, content: f.content }));
       const { job } = await api.submitExecution(
         activeProject?.id || "local",
         activeFilePath,
@@ -1393,10 +1395,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     });
 
     try {
-      const inlineFiles =
-        workspaceMode === "local" || !activeProject
-          ? files.map((f) => ({ path: f.path, content: f.content }))
-          : undefined;
+      // Always send current editor buffers so execution reflects exact code written in the editor
+      const inlineFiles = files.map((f) => ({ path: f.path, content: f.content }));
       const { job } = await api.submitExecution(
         activeProject?.id || "local",
         activeFilePath,
