@@ -4,20 +4,20 @@
 
 :root {
   color-scheme: dark;
-  --ide-bg: #171B28;
-  --ide-surface: #1F2435;
-  --ide-raised: #272D42;
-  --ide-line: #343B55;
-  --ide-text: #E9EBF4;
-  --ide-muted: #9BA3C0;
-  --ide-amber: #F2B441;
-  --ide-ok: #72D690;
-  --ide-bad: #FF7A8A;
+  --ide-bg: #0a0c10;
+  --ide-surface: #11141a;
+  --ide-raised: #181c24;
+  --ide-line: #232834;
+  --ide-text: #f0f2f5;
+  --ide-muted: #8b949e;
+  --ide-yellow: #f2b441;
+  --ide-ok: #72d690;
+  --ide-bad: #ff7a8a;
 }
 
 body {
-  background-color: #171B28;
-  color: #E9EBF4;
+  background-color: #0a0c10;
+  color: #f0f2f5;
   font-size: 14px;
   font-family: var(--font-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
   overflow: hidden;
@@ -29,7 +29,6 @@ code, pre, .font-mono {
   font-feature-settings: "liga" 0, "calt" 0;
 }
 
-/* Clean flat scrollbars */
 ::-webkit-scrollbar {
   width: 8px;
   height: 8px;
@@ -38,9 +37,9 @@ code, pre, .font-mono {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: #343B55;
+  background: #232834;
   border-radius: 4px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: #465072;
+  background: #363d4f;
 }
