@@ -33,6 +33,7 @@ import type {
 
 export type ActiveMode = "code" | "sql";
 export type SQLEngineChoice = "pglite" | "sqlite" | "duckdb";
+export type ActivityView = "explorer" | "search" | "sql" | "practice" | "sync" | "settings";
 
 export interface QueryHistoryEntry {
   id: string;
@@ -59,6 +60,11 @@ interface IdeState {
 
   // Shell & Workspace
   activeMode: ActiveMode;
+  sidebarOpen: boolean;
+  activityView: ActivityView;
+  commandPaletteOpen: boolean;
+  cursorPosition: { line: number; column: number };
+  bottomPanelHeight: number;
   projects: Project[];
   activeProject: Project | null;
   workspaceMode: WorkspaceType;
@@ -110,6 +116,11 @@ interface IdeState {
   register: (email: string, name: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setActiveMode: (mode: ActiveMode) => void;
+  setSidebarOpen: (open: boolean) => void;
+  setActivityView: (view: ActivityView) => void;
+  setCommandPaletteOpen: (open: boolean) => void;
+  setCursorPosition: (pos: { line: number; column: number }) => void;
+  setBottomPanelHeight: (height: number) => void;
   setBottomCollapsed: (collapsed: boolean) => void;
   setBottomTabCode: (tab: "output" | "stdin" | "preview") => void;
   setBottomTabSql: (tab: "results" | "messages" | "history" | "saved" | "grader") => void;
@@ -159,6 +170,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   authError: null,
 
   activeMode: "code",
+  sidebarOpen: true,
+  activityView: "explorer",
+  commandPaletteOpen: false,
+  cursorPosition: { line: 1, column: 1 },
+  bottomPanelHeight: 240,
   projects: [],
   activeProject: null,
   workspaceMode: "cloud",
@@ -292,12 +308,39 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   setActiveMode: (mode) => {
-    set({ activeMode: mode });
+    set((s) => ({
+      activeMode: mode,
+      activityView:
+        mode === "sql"
+          ? s.activityView === "practice"
+            ? "practice"
+            : "sql"
+          : s.activityView === "sql" || s.activityView === "practice"
+          ? "explorer"
+          : s.activityView,
+    }));
     if (mode === "sql" && !get().sqlEngineReady && !get().sqlEngineLoading) {
       void get().initSqlLab();
     }
   },
 
+  setSidebarOpen: (open) => set({ sidebarOpen: open }),
+  setActivityView: (view) => {
+    const cur = get();
+    if (cur.sidebarOpen && cur.activityView === view) {
+      set({ sidebarOpen: false });
+      return;
+    }
+    const nextMode: ActiveMode =
+      view === "sql" || view === "practice" ? "sql" : view === "explorer" ? "code" : cur.activeMode;
+    set({ activityView: view, sidebarOpen: true, activeMode: nextMode });
+    if (nextMode === "sql" && !cur.sqlEngineReady && !cur.sqlEngineLoading) {
+      void get().initSqlLab();
+    }
+  },
+  setCommandPaletteOpen: (open) => set({ commandPaletteOpen: open }),
+  setCursorPosition: (cursorPosition) => set({ cursorPosition }),
+  setBottomPanelHeight: (h) => set({ bottomPanelHeight: Math.max(120, Math.min(560, h)) }),
   setBottomCollapsed: (collapsed) => set({ bottomCollapsed: collapsed }),
   setBottomTabCode: (tab) => set({ bottomTabCode: tab, bottomCollapsed: false }),
   setBottomTabSql: (tab) => set({ bottomTabSql: tab, bottomCollapsed: false }),
