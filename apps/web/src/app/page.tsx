@@ -12,14 +12,16 @@ import { HomeScreen } from "@/components/HomeScreen";
 import { IdeModals } from "@/components/IdeModals";
 import { NewProjectModal } from "@/components/NewProjectModal";
 import { ProfileScreen } from "@/components/ProfileScreen";
+import { SettingsModal } from "@/components/SettingsModal";
 import { SideBar } from "@/components/SideBar";
 import { StatusBar } from "@/components/StatusBar";
 import { SyncConflictModal } from "@/components/SyncConflictModal";
 import { TopBar } from "@/components/TopBar";
+import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export default function CourceLinkPage() {
-  const { user, authLoading, activeScreen, bootstrap } = useIdeStore();
+  const { user, authLoading, activeScreen, bootstrap, editorSettings } = useIdeStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register">("register");
@@ -27,6 +29,19 @@ export default function CourceLinkPage() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  useEffect(() => {
+    const theme = EDITOR_THEMES.find((t) => t.id === editorSettings.theme) || EDITOR_THEMES[0];
+    const root = document.documentElement;
+    root.setAttribute("data-ide-theme", theme.id);
+    root.style.setProperty("--ide-bg", theme.bg);
+    root.style.setProperty("--ide-surface", theme.surface);
+    root.style.setProperty("--ide-raised", theme.raised);
+    root.style.setProperty("--ide-line", theme.border);
+    root.style.setProperty("--ide-text", theme.text);
+    root.style.setProperty("--ide-muted", theme.muted);
+    root.style.setProperty("--ide-yellow", theme.accent);
+  }, [editorSettings.theme]);
 
   const openAuth = (mode: "login" | "register") => {
     setAuthModalMode(mode);
@@ -81,6 +96,7 @@ export default function CourceLinkPage() {
       <ChallengeBrowserModal />
       <SyncConflictModal />
       <IdeModals />
+      <SettingsModal />
     </>
   );
 }
