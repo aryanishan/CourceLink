@@ -1,16 +1,69 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
-  FileCode2,
+  ChevronDown,
+  ChevronRight,
   FilePlus2,
+  Folder,
   FolderOpen,
   Trash2,
   Upload,
 } from "lucide-react";
+import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { importWorkspaceFromZip, supportsFileSystemAccess } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
+import type { WorkspaceFile } from "@/types/ide";
+
+interface TreeNode {
+  name: string;
+  fullPath: string;
+  isDir: boolean;
+  file?: WorkspaceFile;
+  children: TreeNode[];
+}
+
+function buildFileTree(files: WorkspaceFile[]): TreeNode[] {
+  const root: TreeNode[] = [];
+
+  for (const f of files) {
+    const parts = f.path.split("/").filter(Boolean);
+    let level = root;
+    let currentPath = "";
+
+    for (let i = 0; i < parts.length; i++) {
+      const part = parts[i];
+      currentPath = currentPath ? `${currentPath}/${part}` : part;
+      const isLast = i === parts.length - 1;
+      let existing = level.find((n) => n.name === part && n.isDir === !isLast);
+
+      if (!existing) {
+        existing = {
+          name: part,
+          fullPath: currentPath,
+          isDir: !isLast,
+          file: isLast ? f : undefined,
+          children: [],
+        };
+        level.push(existing);
+      }
+      level = existing.children;
+    }
+  }
+
+  const sortNodes = (nodes: TreeNode[]) => {
+    nodes.sort((a, b) => {
+      if (a.isDir !== b.isDir) return a.isDir ? -1 : 1;
+      return a.name.localeCompare(b.name);
+    });
+    for (const n of nodes) {
+      if (n.isDir) sortNodes(n.children);
+    }
+  };
+  sortNodes(root);
+  return root;
+}
 
 export function FileExplorer() {
   const {
@@ -23,12 +76,17 @@ export function FileExplorer() {
     importFilesToProject,
     workspaceMode,
     localFolderName,
+    activeProject,
   } = useIdeStore();
 
+  const [sectionOpen, setSectionOpen] = useState(true);
+  const [expandedDirs, setExpandedDirs] = useState<Record<string, boolean>>({});
   const [creating, setCreating] = useState(false);
   const [newFilename, setNewFilename] = useState("");
   const [localError, setLocalError] = useState<string | null>(null);
   const zipInputRef = useRef<HTMLInputElement>(null);
+
+  const tree = useMemo(() => buildFileTree(files), [files]);
 
   const liveDetection = newFilename.trim()
     ? detectLanguageClient(
@@ -69,18 +127,88 @@ export function FileExplorer() {
     }
   };
 
+  const workspaceLabel = (
+    workspaceMode === "local" && localFolderName
+      ? localFolderName
+      : activeProject?.name || "WORKSPACE"
+  ).toUpperCase();
+
+  const renderNode = (node: TreeNode, depth: number) => {
+    const padLeft = 10 + depth * 12;
+    if (node.isDir) {
+      const isOpen = expandedDirs[node.fullPath] ?? true;
+      return (
+        <div key={node.fullPath}>
+          <div
+            onClick={() =>
+              setExpandedDirs((prev) => ({ ...prev, [node.fullPath]: !isOpen }))
+            }
+            style={{ paddingLeft: `${padLeft}px` }}
+            className="h-[22px] pr-2 flex items-center gap-1.5 text-[13px] text-[#cccccc] hover:bg-[#2a2d2e] cursor-pointer"
+          >
+            {isOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 text-[#858585] shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 text-[#858585] shrink-0" />
+            )}
+            <Folder className="w-3.5 h-3.5 text-[#dcb67a] shrink-0" />
+            <span className="truncate">{node.name}</span>
+          </div>
+          {isOpen && node.children.map((child) => renderNode(child, depth + 1))}
+        </div>
+      );
+    }
+
+    const active = node.fullPath === activeFilePath;
+    return (
+      <div
+        key={node.fullPath}
+        onClick={() => selectFile(node.fullPath)}
+        style={{ paddingLeft: `${padLeft + 10}px` }}
+        className={`group h-[22px] pr-2 flex items-center justify-between text-[13px] cursor-pointer ${
+          active
+            ? "bg-[#04395e] text-white"
+            : "text-[#cccccc] hover:bg-[#2a2d2e]"
+        }`}
+      >
+        <div className="flex items-center gap-1.5 min-w-0">
+          <FileTypeIcon filename={node.name} />
+          <span className="truncate">{node.name}</span>
+          {node.file?.dirty && (
+            <span className="w-1.5 h-1.5 rounded-full bg-[#e2c08d] shrink-0" title="Unsaved changes" />
+          )}
+        </div>
+        <div className="flex items-center gap-1 shrink-0">
+          {node.file?.dirty && (
+            <span className="text-[11px] font-semibold text-[#e2c08d] group-hover:hidden">M</span>
+          )}
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              void deleteFile(node.fullPath);
+            }}
+            title="Delete file"
+            className="hidden group-hover:inline-flex p-0.5 rounded hover:bg-[#3c3c3c] text-[#cccccc] hover:text-[#f48771]"
+          >
+            <Trash2 className="w-3 h-3" />
+          </button>
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <aside className="w-64 bg-[#0d1320] border-r border-slate-800 flex flex-col shrink-0 select-none">
-      <div className="px-3 py-2.5 border-b border-slate-800 flex items-center justify-between">
-        <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-          {workspaceMode === "local" ? `Local: ${localFolderName}` : "Explorer"}
-        </span>
-        <div className="flex items-center gap-1">
+    <div className="flex-1 flex flex-col min-h-0 select-none">
+      {/* Side Bar Header */}
+      <div className="h-[35px] px-4 flex items-center justify-between text-[11px] font-normal tracking-wider text-[#bbbbbb] uppercase">
+        <span>Explorer</span>
+        <div className="flex items-center gap-0.5">
           <button
             type="button"
             onClick={() => setCreating((v) => !v)}
-            title="New file by extension (e.g. app.py, main.cpp, query.sql)"
-            className="p-1 rounded hover:bg-slate-800 text-slate-300"
+            title="New File by Extension"
+            className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
           >
             <FilePlus2 className="w-3.5 h-3.5" />
           </button>
@@ -89,10 +217,10 @@ export function FileExplorer() {
             onClick={() => void handleOpenFolder()}
             title={
               supportsFileSystemAccess()
-                ? "Open Local Folder (File System Access API)"
-                : "Local folder picker unavailable in this browser; use ZIP import"
+                ? "Open Local Folder"
+                : "Local folder picker unavailable; use ZIP import"
             }
-            className="p-1 rounded hover:bg-slate-800 text-slate-300"
+            className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
           >
             <FolderOpen className="w-3.5 h-3.5" />
           </button>
@@ -100,7 +228,7 @@ export function FileExplorer() {
             type="button"
             onClick={() => zipInputRef.current?.click()}
             title="Import ZIP Archive"
-            className="p-1 rounded hover:bg-slate-800 text-slate-300"
+            className="p-1 rounded hover:bg-[#2a2d2e] text-[#cccccc]"
           >
             <Upload className="w-3.5 h-3.5" />
           </button>
@@ -115,29 +243,43 @@ export function FileExplorer() {
       </div>
 
       {localError && (
-        <div className="mx-2 mt-2 p-2 rounded bg-rose-500/10 border border-rose-500/30 text-[11px] text-rose-300">
+        <div className="mx-2 mb-2 p-2 rounded bg-[#5a1d1d] border border-[#be1100] text-[11px] text-[#f48771]">
           {localError}
         </div>
       )}
 
-      {/* New File by Extension Input */}
+      {/* Workspace Section Header */}
+      <div
+        onClick={() => setSectionOpen(!sectionOpen)}
+        className="h-[22px] px-1.5 flex items-center justify-between bg-[#181818] hover:bg-[#2a2d2e] text-[11px] font-bold tracking-wide text-[#cccccc] cursor-pointer border-t border-[#2b2b2b]"
+      >
+        <div className="flex items-center gap-1 min-w-0">
+          {sectionOpen ? (
+            <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+          ) : (
+            <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+          )}
+          <span className="truncate">{workspaceLabel}</span>
+        </div>
+      </div>
+
+      {/* Inline New File Input */}
       {creating && (
-        <form onSubmit={handleCreateSubmit} className="p-2.5 border-b border-slate-800 bg-[#111827] space-y-1.5">
+        <form onSubmit={handleCreateSubmit} className="px-2.5 py-1.5 bg-[#1f1f1f] border-y border-[#2b2b2b] space-y-1">
           <input
             type="text"
             autoFocus
             value={newFilename}
             onChange={(e) => setNewFilename(e.target.value)}
-            placeholder="e.g. solver.py, Main.java, app.cpp"
-            className="w-full px-2.5 py-1.5 rounded bg-[#0b0f17] border border-sky-500/50 text-xs text-white focus:outline-none"
+            placeholder="e.g. app.py, src/main.cpp, query.sql"
+            className="w-full px-2 py-1 bg-[#2a2a2a] border border-[#0078d4] text-[12px] text-white focus:outline-none"
           />
           {liveDetection && (
-            <div className="flex items-center justify-between text-[10px] text-slate-400 px-0.5">
+            <div className="flex items-center justify-between text-[10px] text-[#858585]">
               <span>
-                Detected:{" "}
-                <strong className="text-sky-400">{liveDetection.language.display_name}</strong>
+                Detected: <span className="text-[#4fc1ff]">{liveDetection.language.display_name}</span>
               </span>
-              <span className="font-mono text-slate-500">
+              <span className="font-mono">
                 {liveDetection.language.runnable ? liveDetection.language.runtime_id : "text"}
               </span>
             </div>
@@ -146,57 +288,17 @@ export function FileExplorer() {
       )}
 
       {/* File Tree */}
-      <div className="flex-1 overflow-y-auto py-1.5 px-1.5 space-y-0.5">
-        {files.length === 0 ? (
-          <div className="px-3 py-6 text-center text-xs text-slate-500">
-            No files yet. Click <strong>+</strong> to create a file by extension.
-          </div>
-        ) : (
-          files.map((f) => {
-            const active = f.path === activeFilePath;
-            const det = detectLanguageClient(f.path);
-            return (
-              <div
-                key={f.path}
-                onClick={() => selectFile(f.path)}
-                className={`group flex items-center justify-between px-2.5 py-1.5 rounded-md text-xs cursor-pointer transition ${
-                  active
-                    ? "bg-sky-500/15 text-sky-200 border border-sky-500/30"
-                    : "text-slate-300 hover:bg-slate-800/70 border border-transparent"
-                }`}
-              >
-                <div className="flex items-center gap-2 min-w-0">
-                  <FileCode2 className="w-3.5 h-3.5 shrink-0 text-slate-400" />
-                  <span className="truncate font-mono text-[12px]">{f.path}</span>
-                  {f.dirty && <span className="w-1.5 h-1.5 rounded-full bg-amber-400 shrink-0" />}
-                </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  <span className="text-[10px] text-slate-500 group-hover:hidden">
-                    {det.language.language_id}
-                  </span>
-                  <button
-                    type="button"
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      void deleteFile(f.path);
-                    }}
-                    title="Delete file"
-                    className="hidden group-hover:inline-flex p-0.5 rounded hover:bg-rose-500/20 text-slate-400 hover:text-rose-300"
-                  >
-                    <Trash2 className="w-3 h-3" />
-                  </button>
-                </div>
-              </div>
-            );
-          })
-        )}
-      </div>
-
-      {/* Footer note */}
-      <div className="px-3 py-2 border-t border-slate-800 text-[10px] text-slate-500 leading-snug">
-        Create files by extension (<code>.py</code>, <code>.cpp</code>, <code>.java</code>, <code>.js</code>,{" "}
-        <code>.go</code>, <code>.html</code>, <code>.sql</code>) to auto-provision runtimes.
-      </div>
-    </aside>
+      {sectionOpen && (
+        <div className="flex-1 overflow-y-auto py-0.5">
+          {tree.length === 0 ? (
+            <div className="px-4 py-6 text-[12px] text-[#858585] text-center">
+              No files in workspace. Click New File above to create one by extension.
+            </div>
+          ) : (
+            tree.map((node) => renderNode(node, 0))
+          )}
+        </div>
+      )}
+    </div>
   );
 }
