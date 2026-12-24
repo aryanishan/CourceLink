@@ -22,7 +22,7 @@ export function ActivityBar() {
   ];
 
   return (
-    <aside className="w-[52px] bg-[#1F2435] border-r border-[#343B55] flex flex-col items-center py-2 gap-1.5 select-none shrink-0">
+    <aside className="w-[52px] bg-[#11141a] border-r border-[#232834] flex flex-col items-center py-2 gap-1.5 select-none shrink-0">
       {items.map((item) => {
         const active = sidebarOpen && activityView === item.id;
         return (
@@ -33,8 +33,8 @@ export function ActivityBar() {
             title={item.label}
             className={`relative w-[38px] h-[38px] rounded-[6px] flex items-center justify-center transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] ${
               active
-                ? "bg-[#272D42] text-[#E9EBF4]"
-                : "text-[#9BA3C0] hover:text-[#E9EBF4] hover:bg-[#272D42]/60"
+                ? "bg-[#181c24] text-[#f0f2f5]"
+                : "text-[#8b949e] hover:text-[#f0f2f5] hover:bg-[#181c24]/60"
             }`}
           >
             {active && (
@@ -42,7 +42,7 @@ export function ActivityBar() {
             )}
             {item.icon}
             {item.badge !== undefined && (
-              <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF7A8A] text-[#171B28] text-[9px] font-bold flex items-center justify-center">
+              <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#FF7A8A] text-[#0a0c10] text-[9px] font-bold flex items-center justify-center">
                 {item.badge}
               </span>
             )}
