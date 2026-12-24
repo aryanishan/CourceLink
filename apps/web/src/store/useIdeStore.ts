@@ -1156,7 +1156,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
     const allPaths = [...files.map((f) => f.path), clean];
     const det = detectLanguageClient(clean, allPaths);
-    const initialContent = det.language.default_template || "";
+    let initialContent = det.language.default_template || "";
+    if (det.language.language_id === "java") {
+      const base = clean.split("/").pop() || clean;
+      const stem = base.replace(/\.java$/i, "");
+      if (/^[A-Za-z_$][A-Za-z0-9_$]*$/.test(stem)) {
+        initialContent = initialContent.replace("public class Main", `public class ${stem}`);
+      }
+    }
 
     const newFile: WorkspaceFile = {
       path: clean,
