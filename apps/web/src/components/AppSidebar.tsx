@@ -6,7 +6,6 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
-  Database,
   Home,
   LogIn,
   LogOut,
@@ -39,8 +38,8 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
   const [mobileOpen, setMobileOpen] = useState(false);
   const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
     workspace: true,
-    sql: true,
     guides: true,
+    platform: true,
   });
 
   const toggleGroup = (key: string) =>
@@ -72,7 +71,7 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
   const sidebarContent = (
     <div className="h-full flex flex-col justify-between bg-[#0d1016] border-r border-[#232834] select-none">
       <div className="flex-1 overflow-y-auto">
-        {/* Top Brand + Search */}
+        {/* Top Brand + Back + Search */}
         <div className="p-4 border-b border-[#232834] space-y-3.5">
           <div className="flex items-center justify-between gap-2">
             <button
@@ -85,7 +84,7 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
                 <div className="text-[15px] font-semibold text-[#f0f2f5] leading-tight">
                   CourceLink
                 </div>
-                <div className="text-[11px] text-[#8b949e]">Universal IDE + SQL</div>
+                <div className="text-[11px] text-[#8b949e]">Universal IDE</div>
               </div>
             </button>
             {screenHistory.length > 0 && (
@@ -114,10 +113,10 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
           </button>
         </div>
 
-        {/* VS Code Docs-style Collapsible Sections */}
+        {/* Collapsible Documentation & App Navigation */}
         <div className="p-3 space-y-3 text-[13px]">
           <div className="px-2 text-[11px] font-semibold uppercase tracking-wider text-[#8b949e]">
-            Platform
+            Documentation
           </div>
 
           <button
@@ -140,7 +139,7 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
               onClick={() => toggleGroup("workspace")}
               className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
             >
-              <span>Workspace &amp; IDE</span>
+              <span>Workspace</span>
               {openGroups.workspace ? (
                 <ChevronDown className="w-3.5 h-3.5" />
               ) : (
@@ -155,43 +154,10 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
                   label="Code Editor"
                   onClick={() => void handleNav("editor")}
                 />
-                {onJumpSection && (
-                  <>
-                    <SidebarAnchorBtn label="Create by extension" onClick={() => handleAnchor("name-file")} />
-                    <SidebarAnchorBtn label="Local & cloud sync" onClick={() => handleAnchor("ways-to-start")} />
-                    <SidebarAnchorBtn label="Recent projects" onClick={() => handleAnchor("recent-projects")} />
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* SQL & PRACTICE */}
-          <div>
-            <button
-              type="button"
-              onClick={() => toggleGroup("sql")}
-              className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
-            >
-              <span>SQL &amp; Practice</span>
-              {openGroups.sql ? (
-                <ChevronDown className="w-3.5 h-3.5" />
-              ) : (
-                <ChevronRight className="w-3.5 h-3.5" />
-              )}
-            </button>
-            {openGroups.sql && (
-              <div className="mt-0.5 space-y-0.5 pl-1">
-                <SidebarNavBtn
-                  active={activeScreen === "sql"}
-                  icon={<Database className="w-3.5 h-3.5" />}
-                  label="SQL Lab"
-                  onClick={() => void handleNav("sql")}
-                />
                 <SidebarNavBtn
                   active={activeScreen === "practice"}
                   icon={<Trophy className="w-3.5 h-3.5" />}
-                  label="Practice Challenges"
+                  label="SQL Practice"
                   onClick={() => void handleNav("practice")}
                 />
                 <SidebarNavBtn
@@ -204,7 +170,7 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
             )}
           </div>
 
-          {/* HIGHLIGHTS */}
+          {/* GUIDES */}
           {onJumpSection && (
             <div>
               <button
@@ -212,7 +178,7 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
                 onClick={() => toggleGroup("guides")}
                 className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
               >
-                <span>Resources</span>
+                <span>Guides</span>
                 {openGroups.guides ? (
                   <ChevronDown className="w-3.5 h-3.5" />
                 ) : (
@@ -221,7 +187,35 @@ export function AppSidebar({ onOpenAuthModal, onJumpSection }: AppSidebarProps) 
               </button>
               {openGroups.guides && (
                 <div className="mt-0.5 space-y-0.5 pl-1">
+                  <SidebarAnchorBtn label="Supported languages" onClick={() => handleAnchor("languages")} />
+                  <SidebarAnchorBtn label="Opening a project" onClick={() => handleAnchor("opening-projects")} />
+                  <SidebarAnchorBtn label="Run & Debug" onClick={() => handleAnchor("run-and-debug")} />
+                  <SidebarAnchorBtn label="Using .sql files" onClick={() => handleAnchor("sql-files")} />
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* PLATFORM */}
+          {onJumpSection && (
+            <div>
+              <button
+                type="button"
+                onClick={() => toggleGroup("platform")}
+                className="w-full px-2 py-1.5 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5]"
+              >
+                <span>Platform</span>
+                {openGroups.platform ? (
+                  <ChevronDown className="w-3.5 h-3.5" />
+                ) : (
+                  <ChevronRight className="w-3.5 h-3.5" />
+                )}
+              </button>
+              {openGroups.platform && (
+                <div className="mt-0.5 space-y-0.5 pl-1">
                   <SidebarAnchorBtn label="Platform highlights" onClick={() => handleAnchor("highlights")} />
+                  <SidebarAnchorBtn label="Recent projects" onClick={() => handleAnchor("recent-projects")} />
+                  <SidebarAnchorBtn label="Security & isolation" onClick={() => handleAnchor("security")} />
                   <SidebarAnchorBtn label="Developer reviews" onClick={() => handleAnchor("reviews")} />
                 </div>
               )}
