@@ -69,6 +69,7 @@ export function BottomPanel() {
     clearActiveTerminal,
     runTerminalCommand,
     sendLiveStdin,
+    editorSettings,
     bottomTabSql,
     setBottomTabSql,
     sqlResult,
@@ -185,6 +186,7 @@ export function BottomPanel() {
   const activeTerm = terminalSessions.find((t) => t.id === activeTerminalId) || terminalSessions[0];
   const projLabel = activeProject?.name || localFolderName || "Workspace";
   const isWaitingInput = Boolean(activeJobId && (isRunningCode || activeTerm?.isBusy));
+  const terminalFontSize = editorSettings.terminalFontSize;
 
   return (
     <section
@@ -540,6 +542,7 @@ export function BottomPanel() {
                 projLabel={projLabel}
                 execStatus={execStatus}
                 stdout={stdout}
+                terminalFontSize={terminalFontSize}
                 onRunCommand={(cmd) => void runTerminalCommand(cmd)}
                 onSendStdin={(line, eof) => void sendLiveStdin(line, eof)}
                 onStop={() => void stopExecution()}
@@ -837,6 +840,7 @@ export function BottomPanel() {
                 projLabel={projLabel}
                 execStatus={execStatus}
                 stdout={stdout}
+                terminalFontSize={terminalFontSize}
                 onRunCommand={(cmd) => void runTerminalCommand(cmd)}
                 onSendStdin={(line, eof) => void sendLiveStdin(line, eof)}
                 onStop={() => void stopExecution()}
@@ -889,6 +893,7 @@ function InteractiveTerminalView({
   projLabel,
   execStatus,
   stdout,
+  terminalFontSize,
   onRunCommand,
   onSendStdin,
   onStop,
@@ -920,6 +925,7 @@ function InteractiveTerminalView({
   projLabel: string;
   execStatus: string;
   stdout: string;
+  terminalFontSize: number;
   onRunCommand: (cmd: string) => void;
   onSendStdin: (line: string, eof?: boolean) => void;
   onStop: () => void;
@@ -1003,9 +1009,13 @@ function InteractiveTerminalView({
       >
         <div
           ref={scrollRef}
-          className="flex-1 min-h-0 overflow-y-auto p-3 font-mono text-[12.5px] leading-[19px] min-w-0"
+          style={{ fontSize: `${terminalFontSize}px` }}
+          className="flex-1 min-h-0 overflow-y-auto p-3 font-mono leading-[19px] min-w-0"
         >
-          <pre className="m-0 whitespace-pre-wrap break-words font-mono text-[12.5px] leading-[19px]">
+          <pre
+            style={{ fontSize: `${terminalFontSize}px` }}
+            className="m-0 whitespace-pre-wrap break-words font-mono leading-[19px]"
+          >
             {(activeTerm?.entries || []).map((entry) => (
               <span
                 key={entry.id}
@@ -1051,8 +1061,9 @@ function InteractiveTerminalView({
                   }
                   handleKeyDown(e);
                 }}
+                style={{ fontSize: `${terminalFontSize}px` }}
                 aria-label="Terminal input"
-                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono text-[12.5px] leading-[19px]"
+                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono leading-[19px]"
               />
             </span>
           </pre>
