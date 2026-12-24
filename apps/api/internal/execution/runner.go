@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -30,6 +31,7 @@ type StreamEvent struct {
 type activeJob struct {
 	job         models.ExecutionJob
 	cancel      context.CancelFunc
+	stdinPipe   io.WriteCloser
 	mu          sync.RWMutex
 	subscribers map[chan StreamEvent]struct{}
 	history     []StreamEvent
@@ -151,12 +153,44 @@ func (m *Manager) CancelJob(jobID, userID string) (models.ExecutionJob, error) {
 	}
 	aj.mu.RLock()
 	owner := aj.job.UserID
+	sp := aj.stdinPipe
 	aj.mu.RUnlock()
 	if owner != userID {
 		return models.ExecutionJob{}, store.ErrNotFound
 	}
+	if sp != nil {
+		_ = sp.Close()
+	}
 	aj.cancel()
 	return m.GetJob(jobID, userID)
+}
+
+func (m *Manager) WriteStdin(jobID, userID, input string, closeEOF bool) error {
+	m.mu.RLock()
+	aj, ok := m.jobs[jobID]
+	m.mu.RUnlock()
+	if !ok {
+		return store.ErrNotFound
+	}
+	aj.mu.RLock()
+	owner := aj.job.UserID
+	sp := aj.stdinPipe
+	aj.mu.RUnlock()
+	if owner != userID {
+		return store.ErrNotFound
+	}
+	if sp == nil {
+		return errors.New("process stdin pipe is not open")
+	}
+	if input != "" {
+		if _, err := io.WriteString(sp, input); err != nil {
+			return err
+		}
+	}
+	if closeEOF {
+		_ = sp.Close()
+	}
+	return nil
 }
 
 func (m *Manager) Subscribe(jobID, userID string) ([]StreamEvent, <-chan StreamEvent, func(), error) {
@@ -331,22 +365,84 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	cmd := exec.CommandContext(ctx, runCmd[0], runCmd[1:]...)
 	cmd.Dir = workDir
 	cmd.Env = sandboxedEnv(workDir)
-	if stdinData != "" {
-		cmd.Stdin = strings.NewReader(stdinData)
-	}
-	cmd.Stdout = &limitedWriter{buf: &combinedStdout, max: m.cfg.ExecMaxOutputBytes}
-	cmd.Stderr = &limitedWriter{buf: &combinedStderr, max: m.cfg.ExecMaxOutputBytes}
 
-	runErr := cmd.Run()
+	stdinPipe, pipeErr := cmd.StdinPipe()
+	stdoutPipe, outErr := cmd.StdoutPipe()
+	stderrPipe, errErr := cmd.StderrPipe()
+	if pipeErr != nil || outErr != nil || errErr != nil {
+		if stdinData != "" {
+			cmd.Stdin = strings.NewReader(stdinData)
+		}
+		cmd.Stdout = &limitedWriter{buf: &combinedStdout, max: m.cfg.ExecMaxOutputBytes}
+		cmd.Stderr = &limitedWriter{buf: &combinedStderr, max: m.cfg.ExecMaxOutputBytes}
+		runErr := cmd.Run()
+		stdoutStr := combinedStdout.String()
+		stderrStr := combinedStderr.String()
+		if stdoutStr != "" {
+			aj.emit(StreamEvent{Type: "stdout", Payload: stdoutStr})
+		}
+		if stderrStr != "" {
+			aj.emit(StreamEvent{Type: "stderr", Payload: stderrStr})
+		}
+		if runErr != nil {
+			status, code := classifyExecErr(ctx, runErr)
+			m.finishJob(aj, status, code, start, stdoutStr, stderrStr)
+			return
+		}
+		m.finishJob(aj, "completed", 0, start, stdoutStr, stderrStr)
+		return
+	}
+
+	aj.mu.Lock()
+	aj.stdinPipe = stdinPipe
+	aj.mu.Unlock()
+
+	if err := cmd.Start(); err != nil {
+		_ = stdinPipe.Close()
+		aj.emit(StreamEvent{Type: "stderr", Payload: err.Error()})
+		m.finishJob(aj, "failed", 1, start, "", err.Error())
+		return
+	}
+
+	if stdinData != "" {
+		if !strings.HasSuffix(stdinData, "\n") {
+			stdinData += "\n"
+		}
+		_, _ = io.WriteString(stdinPipe, stdinData)
+	}
+
+	var pipeWg sync.WaitGroup
+	pipeWg.Add(2)
+	streamPipe := func(r io.Reader, evType string, buf *bytes.Buffer) {
+		defer pipeWg.Done()
+		chunk := make([]byte, 4096)
+		for {
+			n, rerr := r.Read(chunk)
+			if n > 0 {
+				s := string(chunk[:n])
+				if buf.Len() < m.cfg.ExecMaxOutputBytes {
+					buf.Write(chunk[:n])
+				}
+				aj.emit(StreamEvent{Type: evType, Payload: s})
+			}
+			if rerr != nil {
+				break
+			}
+		}
+	}
+	go streamPipe(stdoutPipe, "stdout", &combinedStdout)
+	go streamPipe(stderrPipe, "stderr", &combinedStderr)
+
+	pipeWg.Wait()
+	runErr := cmd.Wait()
+
+	aj.mu.Lock()
+	aj.stdinPipe = nil
+	aj.mu.Unlock()
+	_ = stdinPipe.Close()
+
 	stdoutStr := combinedStdout.String()
 	stderrStr := combinedStderr.String()
-
-	if stdoutStr != "" {
-		aj.emit(StreamEvent{Type: "stdout", Payload: stdoutStr})
-	}
-	if stderrStr != "" {
-		aj.emit(StreamEvent{Type: "stderr", Payload: stderrStr})
-	}
 
 	if debugMode {
 		emittedTrace := false
@@ -413,10 +509,10 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 		if debugMode {
 			wrapper := filepath.Join(workDir, "_courcelink_dbg.py")
 			if writeErr := writePythonDebugWrapper(wrapper, targetAbs, traceFile, breakpoints); writeErr == nil {
-				return nil, []string{bin, "-I", wrapper}, nil
+				return nil, []string{bin, "-u", "-I", wrapper}, nil
 			}
 		}
-		return nil, []string{bin, "-I", targetAbs}, nil
+		return nil, []string{bin, "-u", "-I", targetAbs}, nil
 	case "cpp":
 		gpp := findFirstBinary("g++", "clang++")
 		if gpp == "" {
@@ -517,6 +613,7 @@ func sandboxedEnv(workDir string) []string {
 		"TEMP=" + workDir,
 		"TMP=" + workDir,
 		"COURCELINK_SANDBOX=1",
+		"PYTHONUNBUFFERED=1",
 	}
 	if p := os.Getenv("PATH"); p != "" {
 		env = append(env, "PATH="+p)
@@ -602,6 +699,168 @@ func safeDirSegment(raw string) string {
 		return "default"
 	}
 	return res
+}
+
+// SubmitTerminalCommand starts an interactive streaming shell job in the user's workspace directory
+// supporting real-time SSE output and interactive stdin via WriteStdin.
+func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJob, error) {
+	cmdText := strings.TrimSpace(req.Command)
+	if cmdText == "" {
+		return models.ExecutionJob{}, errors.New("empty command")
+	}
+
+	rootDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "terminal_workspaces", safeDirSegment(req.UserID), safeDirSegment(req.ProjectID))
+	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+		return models.ExecutionJob{}, err
+	}
+
+	for _, f := range req.Files {
+		clean, err := store.SanitizeRelPath(f.Path)
+		if err != nil {
+			continue
+		}
+		dest := filepath.Join(rootDir, filepath.FromSlash(clean))
+		if !strings.HasPrefix(filepath.Clean(dest), filepath.Clean(rootDir)) {
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
+		_ = os.WriteFile(dest, []byte(f.Content), 0o644)
+	}
+
+	cleanCwd := ""
+	if strings.TrimSpace(req.CwdRel) != "" {
+		if c, err := store.SanitizeRelPath(req.CwdRel); err == nil {
+			cleanCwd = c
+		}
+	}
+	workCwd := rootDir
+	if cleanCwd != "" {
+		cand := filepath.Join(rootDir, filepath.FromSlash(cleanCwd))
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			workCwd = cand
+		} else {
+			cleanCwd = ""
+		}
+	}
+
+	m.mu.Lock()
+	if m.userActiveCnt[req.UserID] >= m.cfg.ExecConcurrencyPerUser {
+		m.mu.Unlock()
+		return models.ExecutionJob{}, ErrConcurrencyLimit
+	}
+	m.userActiveCnt[req.UserID]++
+	m.mu.Unlock()
+
+	now := time.Now().UTC()
+	job := models.ExecutionJob{
+		ID:              uuid.NewString(),
+		UserID:          req.UserID,
+		ProjectID:       req.ProjectID,
+		TargetPath:      "__terminal__",
+		RuntimeID:       req.Shell,
+		ExecutionEngine: "terminal_shell",
+		Status:          "running",
+		ResourceProfile: "interactive-shell",
+		CreatedAt:       now,
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.ExecTimeout)
+	aj := &activeJob{
+		job:         job,
+		cancel:      cancel,
+		subscribers: make(map[chan StreamEvent]struct{}),
+	}
+
+	m.mu.Lock()
+	m.jobs[job.ID] = aj
+	m.mu.Unlock()
+
+	go func() {
+		defer func() {
+			aj.cancel()
+			m.mu.Lock()
+			if m.userActiveCnt[aj.job.UserID] > 0 {
+				m.userActiveCnt[aj.job.UserID]--
+			}
+			m.mu.Unlock()
+		}()
+
+		start := time.Now()
+		var cmd *exec.Cmd
+		if strings.EqualFold(req.Shell, "cmd") && os.PathSeparator == '\\' {
+			cmd = exec.CommandContext(ctx, "cmd", "/C", cmdText)
+		} else if os.PathSeparator == '\\' {
+			psBin := findFirstBinary("powershell", "pwsh")
+			if psBin == "" {
+				cmd = exec.CommandContext(ctx, "cmd", "/C", cmdText)
+			} else {
+				cmd = exec.CommandContext(ctx, psBin, "-NoProfile", "-Command", cmdText)
+			}
+		} else {
+			cmd = exec.CommandContext(ctx, "sh", "-c", cmdText)
+		}
+		cmd.Dir = workCwd
+		cmd.Env = sandboxedEnv(rootDir)
+
+		stdinPipe, pErr := cmd.StdinPipe()
+		stdoutPipe, oErr := cmd.StdoutPipe()
+		stderrPipe, eErr := cmd.StderrPipe()
+		if pErr != nil || oErr != nil || eErr != nil {
+			aj.emit(StreamEvent{Type: "stderr", Payload: "failed to attach terminal stdio"})
+			m.finishJob(aj, "failed", 1, start, "", "failed to attach terminal stdio")
+			return
+		}
+
+		aj.mu.Lock()
+		aj.stdinPipe = stdinPipe
+		aj.mu.Unlock()
+
+		if err := cmd.Start(); err != nil {
+			_ = stdinPipe.Close()
+			aj.emit(StreamEvent{Type: "stderr", Payload: err.Error()})
+			m.finishJob(aj, "failed", 1, start, "", err.Error())
+			return
+		}
+
+		var combinedOut, combinedErr bytes.Buffer
+		var wg sync.WaitGroup
+		wg.Add(2)
+		streamFn := func(r io.Reader, evType string, buf *bytes.Buffer) {
+			defer wg.Done()
+			chunk := make([]byte, 4096)
+			for {
+				n, rerr := r.Read(chunk)
+				if n > 0 {
+					s := string(chunk[:n])
+					if buf.Len() < m.cfg.ExecMaxOutputBytes {
+						buf.Write(chunk[:n])
+					}
+					aj.emit(StreamEvent{Type: evType, Payload: s})
+				}
+				if rerr != nil {
+					break
+				}
+			}
+		}
+		go streamFn(stdoutPipe, "stdout", &combinedOut)
+		go streamFn(stderrPipe, "stderr", &combinedErr)
+
+		wg.Wait()
+		runErr := cmd.Wait()
+		aj.mu.Lock()
+		aj.stdinPipe = nil
+		aj.mu.Unlock()
+		_ = stdinPipe.Close()
+
+		status := "completed"
+		code := 0
+		if runErr != nil {
+			status, code = classifyExecErr(ctx, runErr)
+		}
+		m.finishJob(aj, status, code, start, combinedOut.String(), combinedErr.String())
+	}()
+
+	return job, nil
 }
 
 // RunTerminalCommand executes a VS Code-style interactive terminal command scoped inside the user's project workspace directory.
