@@ -65,6 +65,7 @@ interface IdeState {
 
   // Shell & Workspace
   activeScreen: ActiveScreen;
+  screenHistory: ActiveScreen[];
   activeMode: ActiveMode;
   sidebarOpen: boolean;
   activityView: ActivityView;
@@ -129,6 +130,7 @@ interface IdeState {
   register: (email: string, name: string, password: string) => Promise<void>;
   logout: () => Promise<void>;
   setActiveScreen: (screen: ActiveScreen) => void;
+  goBack: () => void;
   setActiveMode: (mode: ActiveMode) => void;
   setSidebarOpen: (open: boolean) => void;
   setActivityView: (view: ActivityView) => void;
@@ -190,6 +192,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   authError: null,
 
   activeScreen: "home",
+  screenHistory: [],
   activeMode: "code",
   sidebarOpen: true,
   activityView: "explorer",
@@ -336,7 +339,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   setActiveScreen: (screen) => {
-    set({ activeScreen: screen });
+    const prev = get().activeScreen;
+    if (prev !== screen) {
+      set((s) => ({
+        screenHistory: [...s.screenHistory, prev].slice(-20),
+        activeScreen: screen,
+      }));
+    }
     if (screen === "sql" || screen === "practice") {
       set({ activeMode: "sql", activityView: "sql" });
       if (!get().sqlEngineReady && !get().sqlEngineLoading) {
@@ -348,6 +357,23 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     } else if (screen === "editor") {
       set({ activeMode: "code" });
     } else if (screen === "profile") {
+      void get().loadProfileStats();
+    }
+  },
+
+  goBack: () => {
+    const hist = get().screenHistory;
+    const target: ActiveScreen = hist.length > 0 ? hist[hist.length - 1] : "home";
+    const nextHist = hist.length > 0 ? hist.slice(0, -1) : [];
+    set({
+      screenHistory: nextHist,
+      activeScreen: target,
+    });
+    if (target === "sql" || target === "practice") {
+      set({ activeMode: "sql", activityView: "sql" });
+    } else if (target === "editor") {
+      set({ activeMode: "code" });
+    } else if (target === "profile") {
       void get().loadProfileStats();
     }
   },
