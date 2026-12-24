@@ -1,37 +1,31 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import {
-  CheckCircle2,
-  Cloud,
-  Cpu,
-  Download,
-  RefreshCw,
-  Search,
-  Trophy,
-} from "lucide-react";
+import { Bug, Cloud, Download, Play, RefreshCw, Search, Trash2, X } from "lucide-react";
 import { DatabaseExplorer } from "@/components/DatabaseExplorer";
 import { FileExplorer } from "@/components/FileExplorer";
-import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
+import { getExtColor, getExtLabel } from "@/lib/mockData";
 import { exportWorkspaceAsZip } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function SideBar() {
   const {
     sidebarOpen,
+    setSidebarOpen,
     activityView,
     files,
+    activeFilePath,
     selectFile,
     setActiveMode,
-    challenges,
-    selectChallenge,
-    activeChallenge,
     activeProject,
     localFolderName,
     workspaceMode,
     syncWithCloud,
-    saveFile,
+    breakpoints,
+    toggleBreakpoint,
+    debugActiveFile,
+    isRunningCode,
   } = useIdeStore();
 
   const [searchQuery, setSearchQuery] = useState("");
@@ -53,203 +47,194 @@ export function SideBar() {
 
   if (!sidebarOpen) return null;
 
-  if (activityView === "explorer") {
-    return <FileExplorer />;
-  }
+  const activeBps = activeFilePath ? breakpoints[activeFilePath] || [] : [];
 
-  if (activityView === "sql") {
-    return <DatabaseExplorer />;
-  }
-
-  return (
-    <aside className="w-64 bg-[#0d1117] border-r border-[#1e2532] flex flex-col shrink-0 min-h-0 select-none">
-      {activityView === "search" && (
-        <div className="flex-1 flex flex-col min-h-0">
-          <div className="h-[42px] px-3.5 flex items-center gap-2 text-[13px] font-medium text-[#e2e8f0] border-b border-[#1e2532]">
-            <Search className="w-4 h-4 text-[#94a3b8]" />
-            <span>Global Search</span>
-          </div>
-          <div className="p-3">
-            <div className="flex items-center gap-2 bg-[#141923] border border-[#232b3b] focus-within:border-[#38bdf8] rounded-lg px-2.5 py-1.5">
-              <Search className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
-              <input
-                type="text"
-                autoFocus
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                placeholder="Search across all files..."
-                className="w-full bg-transparent text-[12px] text-[#e2e8f0] placeholder-[#64748b] focus:outline-none"
-              />
+  const innerContent =
+    activityView === "explorer" ? (
+      <FileExplorer />
+    ) : activityView === "sql" ? (
+      <DatabaseExplorer />
+    ) : (
+      <div className="flex-1 flex flex-col min-h-0 select-none bg-[#1F2435]">
+        {activityView === "search" && (
+          <>
+            <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#343B55]">
+              <span className="text-[13px] font-semibold text-[#E9EBF4]">Search</span>
             </div>
-          </div>
-          <div className="flex-1 overflow-y-auto px-2 pb-2 space-y-1">
-            {searchQuery.trim() && searchMatches.length === 0 ? (
-              <div className="px-2 py-4 text-[12px] text-[#64748b]">No matches found.</div>
-            ) : (
-              searchMatches.map((m, idx) => (
-                <button
-                  key={`${m.path}-${m.line}-${idx}`}
-                  type="button"
-                  onClick={() => {
-                    setActiveMode("code");
-                    selectFile(m.path);
-                  }}
-                  className="w-full px-2.5 py-1.5 rounded-md text-left hover:bg-[#161c28] flex flex-col gap-0.5 transition"
-                >
-                  <div className="flex items-center gap-1.5 text-[11px] text-[#e2e8f0]">
-                    <FileTypeIcon filename={m.path} />
-                    <span className="truncate font-medium">{m.path}</span>
-                    <span className="text-[#38bdf8] ml-auto font-mono">:{m.line}</span>
-                  </div>
-                  <code className="text-[11px] font-mono text-[#64748b] truncate pl-5">
-                    {m.text}
-                  </code>
-                </button>
-              ))
-            )}
-          </div>
-        </div>
-      )}
-
-      {activityView === "practice" && (
-        <div className="flex-1 flex flex-col min-h-0">
-          <div className="h-[42px] px-3.5 flex items-center justify-between text-[13px] font-medium text-[#e2e8f0] border-b border-[#1e2532]">
-            <span className="flex items-center gap-2">
-              <Trophy className="w-4 h-4 text-[#f2c94c]" />
-              SQL Practice
-            </span>
-            <span className="text-[11px] text-[#8b949e]">
-              {challenges.filter((c) => c.solved_by_user).length}/{challenges.length}
-            </span>
-          </div>
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-            {challenges.map((c) => {
-              const active = activeChallenge?.id === c.id;
-              return (
-                <button
-                  key={c.id}
-                  type="button"
-                  onClick={() => void selectChallenge(c)}
-                  className={`w-full p-2.5 rounded-lg border text-left transition ${
-                    active
-                      ? "bg-[#1a2744]/85 border-[#38bdf8]/50 text-white"
-                      : "bg-[#111620] border-[#1e2532] hover:border-[#2a3346] text-[#cbd5e1]"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="text-[10px] uppercase font-semibold text-[#38bdf8]">
-                      {c.difficulty} • {c.topic}
-                    </span>
-                    {c.solved_by_user && (
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#3fb950] shrink-0" />
-                    )}
-                  </div>
-                  <div className="text-[12px] font-medium mt-0.5">{c.title}</div>
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {activityView === "sync" && (
-        <div className="flex-1 flex flex-col min-h-0">
-          <div className="h-[42px] px-3.5 flex items-center gap-2 text-[13px] font-medium text-[#e2e8f0] border-b border-[#1e2532]">
-            <Cloud className="w-4 h-4 text-[#38bdf8]" />
-            <span>Workspace Sync</span>
-          </div>
-          <div className="p-3 border-b border-[#1e2532] space-y-2">
-            <div className="text-[12px] text-[#94a3b8]">
-              Storage:{" "}
-              <span className="text-[#e2e8f0] font-medium">
-                {workspaceMode === "local" ? "Local Folder" : "Cloud Workspace"}
-              </span>
+            <div className="p-2.5 border-b border-[#343B55]">
+              <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] bg-[#171B28] border border-[#343B55] focus-within:border-[#F2B441]">
+                <Search className="w-3.5 h-3.5 text-[#9BA3C0] shrink-0" />
+                <input
+                  type="text"
+                  autoFocus
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search across files..."
+                  className="w-full bg-transparent text-[12px] text-[#E9EBF4] placeholder-[#9BA3C0]/60 focus:outline-none"
+                />
+              </div>
             </div>
-            {workspaceMode === "cloud" && activeProject && (
-              <button
-                type="button"
-                onClick={() => void syncWithCloud(false)}
-                className="w-full py-1.5 px-3 rounded-lg bg-[#f2c94c] hover:bg-[#f6d66d] text-[#0b0e14] text-[12px] font-semibold flex items-center justify-center gap-1.5"
-              >
-                <RefreshCw className="w-3.5 h-3.5" /> Sync All Files
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() =>
-                void exportWorkspaceAsZip(activeProject?.name || localFolderName || "workspace", files)
-              }
-              className="w-full py-1.5 px-3 rounded-lg bg-[#161c28] hover:bg-[#1e2636] border border-[#2a3346] text-[#e2e8f0] text-[12px] flex items-center justify-center gap-1.5"
-            >
-              <Download className="w-3.5 h-3.5" /> Export ZIP
-            </button>
-          </div>
-
-          <div className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#64748b]">
-            Unsaved Files ({files.filter((f) => f.dirty).length})
-          </div>
-          <div className="flex-1 overflow-y-auto px-2 space-y-0.5">
-            {files.filter((f) => f.dirty).length === 0 ? (
-              <div className="px-2 py-2 text-[12px] text-[#64748b]">All changes saved.</div>
-            ) : (
-              files
-                .filter((f) => f.dirty)
-                .map((f) => (
-                  <div
-                    key={f.path}
+            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+              {searchQuery.trim() && searchMatches.length === 0 ? (
+                <div className="px-2 py-4 text-[12px] text-[#9BA3C0]">No matches found.</div>
+              ) : (
+                searchMatches.map((m, idx) => (
+                  <button
+                    key={`${m.path}-${m.line}-${idx}`}
+                    type="button"
                     onClick={() => {
                       setActiveMode("code");
-                      selectFile(f.path);
+                      selectFile(m.path);
                     }}
-                    className="h-[28px] px-2 rounded-md flex items-center justify-between hover:bg-[#161c28] cursor-pointer text-[12px]"
+                    className="w-full px-2 py-1.5 rounded-[6px] text-left hover:bg-[#272D42] flex flex-col gap-0.5"
                   >
-                    <span className="flex items-center gap-1.5 truncate text-[#e2e8f0]">
-                      <FileTypeIcon filename={f.path} />
-                      {f.path}
+                    <div className="flex items-center justify-between text-[11px] font-mono text-[#E9EBF4]">
+                      <span className="truncate">{m.path}</span>
+                      <span className="text-[#F2B441]">:{m.line}</span>
+                    </div>
+                    <code className="text-[11px] text-[#9BA3C0] truncate">{m.text}</code>
+                  </button>
+                ))
+              )}
+            </div>
+          </>
+        )}
+
+        {activityView === "debug" && (
+          <>
+            <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#343B55]">
+              <span className="text-[13px] font-semibold text-[#E9EBF4] flex items-center gap-2">
+                <Bug className="w-4 h-4 text-[#F2B441]" />
+                Run & Debug
+              </span>
+            </div>
+            <div className="p-3 border-b border-[#343B55] space-y-2.5">
+              <button
+                type="button"
+                disabled={!activeFilePath || isRunningCode}
+                onClick={() => void debugActiveFile()}
+                className="w-full py-2 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] disabled:opacity-45 text-[#171B28] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+              >
+                <Play className="w-3.5 h-3.5 fill-current" />
+                Debug {activeFilePath || "File"}
+              </button>
+              <p className="text-[11px] text-[#9BA3C0] leading-relaxed">
+                Click the left line margin in the editor to toggle breakpoints, then run Debug to inspect trace steps &amp; local variables.
+              </p>
+            </div>
+
+            <div className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#9BA3C0]">
+              Breakpoints ({activeBps.length})
+            </div>
+            <div className="flex-1 overflow-y-auto px-2 space-y-1">
+              {activeBps.length === 0 ? (
+                <div className="px-2 py-2 text-[12px] text-[#9BA3C0]">
+                  No breakpoints set — Debug will capture line-by-line execution trace.
+                </div>
+              ) : (
+                activeBps.map((ln) => (
+                  <div
+                    key={ln}
+                    className="px-2.5 py-1.5 rounded-[6px] bg-[#171B28] border border-[#343B55] flex items-center justify-between text-[12px] font-mono"
+                  >
+                    <span className="flex items-center gap-2 text-[#E9EBF4]">
+                      <span className="w-2 h-2 rounded-full bg-[#FF7A8A]" />
+                      {activeFilePath}:{ln}
                     </span>
                     <button
                       type="button"
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        void saveFile(f.path);
-                      }}
-                      className="text-[11px] text-[#f2c94c] hover:underline"
+                      onClick={() => activeFilePath && toggleBreakpoint(activeFilePath, ln)}
+                      className="text-[#9BA3C0] hover:text-[#FF7A8A]"
+                      title="Remove breakpoint"
                     >
-                      Save
+                      <Trash2 className="w-3 h-3" />
                     </button>
                   </div>
                 ))
-            )}
-          </div>
-        </div>
-      )}
+              )}
+            </div>
+          </>
+        )}
 
-      {activityView === "settings" && (
-        <div className="flex-1 flex flex-col min-h-0">
-          <div className="h-[42px] px-3.5 flex items-center gap-2 text-[13px] font-medium text-[#e2e8f0] border-b border-[#1e2532]">
-            <Cpu className="w-4 h-4 text-[#38bdf8]" />
-            <span>Runtime Registry</span>
-          </div>
-          <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-            {CLIENT_LANGUAGE_REGISTRY.map((spec) => (
-              <div
-                key={spec.language_id}
-                className="p-2 rounded-lg bg-[#111620] border border-[#1e2532] space-y-0.5"
+        {activityView === "settings" && (
+          <>
+            <div className="h-[40px] px-3.5 flex items-center border-b border-[#343B55]">
+              <span className="text-[13px] font-semibold text-[#E9EBF4]">Workspace &amp; Runtimes</span>
+            </div>
+            <div className="p-3 border-b border-[#343B55] space-y-2">
+              {workspaceMode === "cloud" && activeProject && (
+                <button
+                  type="button"
+                  onClick={() => void syncWithCloud(false)}
+                  className="w-full py-1.5 px-3 rounded-[6px] bg-[#272D42] hover:bg-[#313852] border border-[#343B55] text-[12px] text-[#E9EBF4] flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Sync with Cloud
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={() =>
+                  void exportWorkspaceAsZip(activeProject?.name || localFolderName || "workspace", files)
+                }
+                className="w-full py-1.5 px-3 rounded-[6px] bg-[#272D42] hover:bg-[#313852] border border-[#343B55] text-[12px] text-[#E9EBF4] flex items-center justify-center gap-1.5"
               >
-                <div className="flex items-center justify-between text-[12px] font-medium text-[#e2e8f0]">
-                  <span>{spec.display_name}</span>
-                  <span className="text-[10px] font-mono text-[#38bdf8]">
-                    {spec.supported_extensions.join(" ")}
-                  </span>
-                </div>
-                <div className="text-[10px] text-[#64748b] font-mono">
-                  {spec.runtime_id} ({spec.runtime_version})
-                </div>
+                <Download className="w-3.5 h-3.5" /> Export Workspace ZIP
+              </button>
+              <div className="text-[11px] text-[#9BA3C0] flex items-center gap-1.5 pt-1">
+                <Cloud className="w-3.5 h-3.5 text-[#6FA8FF]" />
+                Storage: {workspaceMode === "local" ? "Local Folder" : "Cloud"}
               </div>
-            ))}
+            </div>
+
+            <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
+              {CLIENT_LANGUAGE_REGISTRY.map((spec) => (
+                <div key={spec.language_id} className="p-2 rounded-[6px] bg-[#171B28] border border-[#343B55]">
+                  <div className="flex items-center justify-between text-[12px] font-medium text-[#E9EBF4]">
+                    <span>{spec.display_name}</span>
+                    <span
+                      className="font-mono text-[10px]"
+                      style={{ color: getExtColor(spec.supported_extensions[0] || ".txt") }}
+                    >
+                      {getExtLabel(spec.supported_extensions[0] || ".txt")}
+                    </span>
+                  </div>
+                  <div className="font-mono text-[10px] text-[#9BA3C0] mt-0.5">
+                    {spec.runtime_id}
+                  </div>
+                </div>
+              ))}
+            </div>
+          </>
+        )}
+      </div>
+    );
+
+  return (
+    <>
+      {/* Desktop 236px Side Bar */}
+      <aside className="hidden md:flex w-[236px] bg-[#1F2435] border-r border-[#343B55] flex-col shrink-0 min-h-0">
+        {innerContent}
+      </aside>
+
+      {/* Mobile (<900px) Slide-Over Drawer */}
+      <div className="md:hidden fixed inset-0 z-40 flex">
+        <div
+          className="fixed inset-0 bg-black/50"
+          onClick={() => setSidebarOpen(false)}
+        />
+        <aside className="relative z-50 w-[260px] max-w-[80vw] h-full bg-[#1F2435] border-r border-[#343B55] flex flex-col">
+          <div className="px-3 py-2 border-b border-[#343B55] flex justify-end">
+            <button
+              type="button"
+              onClick={() => setSidebarOpen(false)}
+              className="p-1 text-[#9BA3C0] hover:text-[#E9EBF4]"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-        </div>
-      )}
-    </aside>
+          {innerContent}
+        </aside>
+      </div>
+    </>
   );
 }
