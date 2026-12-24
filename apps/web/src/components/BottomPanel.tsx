@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowDownToLine,
   ArrowDownUp,
@@ -9,11 +9,18 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Columns2,
   Copy,
   Download,
+  Loader2,
+  Maximize2,
+  Minimize2,
   Play,
+  Plus,
   RotateCcw,
   Square,
+  Terminal as TerminalIcon,
+  Trash2,
   XCircle,
 } from "lucide-react";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -22,6 +29,8 @@ export function BottomPanel() {
   const {
     activeMode,
     activeFilePath,
+    activeProject,
+    localFolderName,
     bottomCollapsed,
     setBottomCollapsed,
     bottomPanelHeight,
@@ -47,8 +56,14 @@ export function BottomPanel() {
     debugStepOut,
     debugRestart,
     stopExecution,
-    terminalEntries,
+    terminalSessions,
+    activeTerminalId,
     terminalSplitOpen,
+    setTerminalSplitOpen,
+    createTerminalSession,
+    selectTerminalSession,
+    closeTerminalSession,
+    clearActiveTerminal,
     runTerminalCommand,
     bottomTabSql,
     setBottomTabSql,
@@ -63,7 +78,7 @@ export function BottomPanel() {
   const [sortCol, setSortCol] = useState<number | null>(null);
   const [sortAsc, setSortAsc] = useState(true);
   const [page, setPage] = useState(0);
-  const [termInput, setTermInput] = useState("");
+  const [maximized, setMaximized] = useState(false);
   const pageSize = 50;
   const dragStartRef = useRef<{ y: number; h: number } | null>(null);
 
@@ -132,6 +147,9 @@ export function BottomPanel() {
   };
 
   const clearOutput = () => {
+    if (bottomTabCode === "terminal" || bottomTabSql === "terminal") {
+      clearActiveTerminal();
+    }
     useIdeStore.setState({
       stdout: "",
       stderr: "",
@@ -160,10 +178,12 @@ export function BottomPanel() {
   }
 
   const activeBps = activeFilePath ? breakpoints[activeFilePath] || [] : [];
+  const activeTerm = terminalSessions.find((t) => t.id === activeTerminalId) || terminalSessions[0];
+  const projLabel = activeProject?.name || localFolderName || "workspace";
 
   return (
     <section
-      style={{ height: `${bottomPanelHeight}px` }}
+      style={{ height: maximized ? "520px" : `${bottomPanelHeight}px` }}
       className="border-t border-[#232834] bg-[#11141a] flex flex-col shrink-0 max-md:fixed max-md:bottom-[26px] max-md:left-0 max-md:right-0 max-md:z-30 max-md:rounded-t-[10px]"
     >
       {/* Top Resize Sash */}
@@ -490,58 +510,23 @@ export function BottomPanel() {
             )}
 
             {bottomTabCode === "terminal" && (
-              <div className={`h-full min-h-0 flex overflow-hidden ${terminalSplitOpen ? "divide-x divide-[#232834]" : ""}`}>
-                <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
-                  <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
-                    {terminalEntries.map((entry) => (
-                      <pre
-                        key={entry.id}
-                        className={`whitespace-pre-wrap ${
-                          entry.kind === "input"
-                            ? "text-[#F2B441]"
-                            : entry.kind === "error"
-                            ? "text-[#FF7A8A]"
-                            : entry.kind === "info"
-                            ? "text-[#6FA8FF]"
-                            : "text-[#f0f2f5]"
-                        }`}
-                      >
-                        {entry.text}
-                      </pre>
-                    ))}
-                  </div>
-                  <form
-                    onSubmit={(e) => {
-                      e.preventDefault();
-                      const val = termInput;
-                      setTermInput("");
-                      void runTerminalCommand(val);
-                    }}
-                    className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2 shrink-0"
-                  >
-                    <span className="text-[#F2B441] shrink-0">PS courcelink&gt;</span>
-                    <input
-                      type="text"
-                      autoFocus
-                      value={termInput}
-                      onChange={(e) => setTermInput(e.target.value)}
-                      placeholder="Type 'help', 'ls', 'run', 'run-code', 'debug', 'clear'..."
-                      className="flex-1 bg-transparent text-[#f0f2f5] focus:outline-none"
-                    />
-                  </form>
-                </div>
-                {terminalSplitOpen && (
-                  <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0 bg-[#0d1016] overflow-y-auto">
-                    <div className="text-[#6FA8FF] mb-2">Split Terminal Session #2</div>
-                    <div className="text-[#8b949e] text-[12px]">
-                      Active runtime: {execStatus || "ready"} • Stdout buffer: {stdout ? `${stdout.length} bytes` : "empty"}
-                    </div>
-                    {stdout && (
-                      <pre className="mt-2 text-[#f0f2f5] whitespace-pre-wrap">{stdout}</pre>
-                    )}
-                  </div>
-                )}
-              </div>
+              <InteractiveTerminalView
+                activeTerm={activeTerm}
+                terminalSessions={terminalSessions}
+                activeTerminalId={activeTerminalId}
+                terminalSplitOpen={terminalSplitOpen}
+                maximized={maximized}
+                projLabel={projLabel}
+                execStatus={execStatus}
+                stdout={stdout}
+                onRunCommand={(cmd) => void runTerminalCommand(cmd)}
+                onCreateSession={createTerminalSession}
+                onSelectSession={selectTerminalSession}
+                onCloseSession={closeTerminalSession}
+                onToggleSplit={() => setTerminalSplitOpen(!terminalSplitOpen)}
+                onToggleMaximize={() => setMaximized(!maximized)}
+                onClear={clearActiveTerminal}
+              />
             )}
 
             {bottomTabCode === "preview" && (
@@ -758,45 +743,23 @@ export function BottomPanel() {
             )}
 
             {bottomTabSql === "terminal" && (
-              <div className="h-full min-h-0 flex flex-col p-3 font-mono text-[12.5px] overflow-hidden">
-                <div className="flex-1 min-h-0 overflow-y-auto space-y-1">
-                  {terminalEntries.map((entry) => (
-                    <pre
-                      key={entry.id}
-                      className={`whitespace-pre-wrap ${
-                        entry.kind === "input"
-                          ? "text-[#F2B441]"
-                          : entry.kind === "error"
-                          ? "text-[#FF7A8A]"
-                          : entry.kind === "info"
-                          ? "text-[#6FA8FF]"
-                          : "text-[#f0f2f5]"
-                      }`}
-                    >
-                      {entry.text}
-                    </pre>
-                  ))}
-                </div>
-                <form
-                  onSubmit={(e) => {
-                    e.preventDefault();
-                    const val = termInput;
-                    setTermInput("");
-                    void runTerminalCommand(val);
-                  }}
-                  className="mt-2 pt-2 border-t border-[#232834] flex items-center gap-2 shrink-0"
-                >
-                  <span className="text-[#F2B441] shrink-0">PS courcelink&gt;</span>
-                  <input
-                    type="text"
-                    autoFocus
-                    value={termInput}
-                    onChange={(e) => setTermInput(e.target.value)}
-                    placeholder="Type 'help', 'ls', 'run', 'run-code', 'debug', 'clear'..."
-                    className="flex-1 bg-transparent text-[#f0f2f5] focus:outline-none"
-                  />
-                </form>
-              </div>
+              <InteractiveTerminalView
+                activeTerm={activeTerm}
+                terminalSessions={terminalSessions}
+                activeTerminalId={activeTerminalId}
+                terminalSplitOpen={terminalSplitOpen}
+                maximized={maximized}
+                projLabel={projLabel}
+                execStatus={execStatus}
+                stdout={stdout}
+                onRunCommand={(cmd) => void runTerminalCommand(cmd)}
+                onCreateSession={createTerminalSession}
+                onSelectSession={selectTerminalSession}
+                onCloseSession={closeTerminalSession}
+                onToggleSplit={() => setTerminalSplitOpen(!terminalSplitOpen)}
+                onToggleMaximize={() => setMaximized(!maximized)}
+                onClear={clearActiveTerminal}
+              />
             )}
           </>
         )}
@@ -826,5 +789,239 @@ function PanelTab({
     >
       {label}
     </button>
+  );
+}
+
+function InteractiveTerminalView({
+  activeTerm,
+  terminalSessions,
+  activeTerminalId,
+  terminalSplitOpen,
+  maximized,
+  projLabel,
+  execStatus,
+  stdout,
+  onRunCommand,
+  onCreateSession,
+  onSelectSession,
+  onCloseSession,
+  onToggleSplit,
+  onToggleMaximize,
+  onClear,
+}: {
+  activeTerm: {
+    id: string;
+    name: string;
+    shell: "powershell" | "cmd";
+    cwdRel: string;
+    entries: { id: string; text: string; kind: "input" | "output" | "error" | "info" }[];
+    history: string[];
+    isBusy: boolean;
+  };
+  terminalSessions: {
+    id: string;
+    name: string;
+    shell: "powershell" | "cmd";
+  }[];
+  activeTerminalId: string;
+  terminalSplitOpen: boolean;
+  maximized: boolean;
+  projLabel: string;
+  execStatus: string;
+  stdout: string;
+  onRunCommand: (cmd: string) => void;
+  onCreateSession: (shell?: "powershell" | "cmd") => void;
+  onSelectSession: (id: string) => void;
+  onCloseSession: (id: string) => void;
+  onToggleSplit: () => void;
+  onToggleMaximize: () => void;
+  onClear: () => void;
+}) {
+  const [input, setInput] = useState("");
+  const [histIdx, setHistIdx] = useState(-1);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (scrollRef.current) {
+      scrollRef.current.scrollTop = scrollRef.current.scrollHeight;
+    }
+  }, [activeTerm?.entries.length]);
+
+  const locSuffix = activeTerm?.cwdRel ? `\\${activeTerm.cwdRel.replace(/\//g, "\\")}` : "";
+  const promptPrefix =
+    activeTerm?.shell === "cmd"
+      ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
+      : `PS CourceLink\\${projLabel}${locSuffix}>`;
+
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+      e.preventDefault();
+      onClear();
+      return;
+    }
+    const hist = activeTerm?.history || [];
+    if (e.key === "ArrowUp" && hist.length > 0) {
+      e.preventDefault();
+      const nextIdx = histIdx < 0 ? hist.length - 1 : Math.max(0, histIdx - 1);
+      setHistIdx(nextIdx);
+      setInput(hist[nextIdx] || "");
+    } else if (e.key === "ArrowDown") {
+      e.preventDefault();
+      if (histIdx < 0) return;
+      if (histIdx >= hist.length - 1) {
+        setHistIdx(-1);
+        setInput("");
+      } else {
+        const nextIdx = histIdx + 1;
+        setHistIdx(nextIdx);
+        setInput(hist[nextIdx] || "");
+      }
+    }
+  };
+
+  return (
+    <div className="h-full min-h-0 flex overflow-hidden bg-[#0a0c10]">
+      {/* Main Interactive Shell Area */}
+      <div
+        onClick={() => inputRef.current?.focus()}
+        className={`flex-1 min-h-0 flex overflow-hidden cursor-text ${
+          terminalSplitOpen ? "divide-x divide-[#232834]" : ""
+        }`}
+      >
+        <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0">
+          <div ref={scrollRef} className="flex-1 min-h-0 overflow-y-auto space-y-0.5 pr-1">
+            {(activeTerm?.entries || []).map((entry) => (
+              <pre
+                key={entry.id}
+                className={`whitespace-pre-wrap leading-[19px] ${
+                  entry.kind === "input"
+                    ? "text-[#F2B441]"
+                    : entry.kind === "error"
+                    ? "text-[#FF7A8A]"
+                    : entry.kind === "info"
+                    ? "text-[#6FA8FF]"
+                    : "text-[#f0f2f5]"
+                }`}
+              >
+                {entry.text}
+              </pre>
+            ))}
+          </div>
+
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              const val = input;
+              setInput("");
+              setHistIdx(-1);
+              onRunCommand(val);
+            }}
+            className="mt-1.5 pt-1.5 border-t border-[#232834]/70 flex items-center gap-2 shrink-0"
+          >
+            <span className="text-[#F2B441] shrink-0 select-none">{promptPrefix}</span>
+            <input
+              ref={inputRef}
+              type="text"
+              autoFocus
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={handleKeyDown}
+              placeholder="Run powershell/cmd commands (python main.py, g++ main.cpp, dir, cmd...)"
+              className="flex-1 bg-transparent text-[#f0f2f5] placeholder-[#8b949e]/45 focus:outline-none"
+            />
+            {activeTerm?.isBusy && (
+              <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F2B441] shrink-0" />
+            )}
+          </form>
+        </div>
+
+        {terminalSplitOpen && (
+          <div className="flex-1 min-h-0 flex flex-col p-3 font-mono text-[12.5px] min-w-0 bg-[#0d1016] overflow-y-auto">
+            <div className="text-[#6FA8FF] mb-2">Split View ({execStatus || "ready"})</div>
+            {stdout ? (
+              <pre className="text-[#f0f2f5] whitespace-pre-wrap">{stdout}</pre>
+            ) : (
+              <div className="text-[#8b949e] text-[12px]">Secondary buffer ready.</div>
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Right VS Code-style Terminal Sessions & Shell Switcher */}
+      <div className="w-[156px] hidden sm:flex flex-col border-l border-[#232834] bg-[#11141a] shrink-0 select-none">
+        <div className="px-2 py-1.5 border-b border-[#232834] flex items-center justify-between gap-1">
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={() => onCreateSession("powershell")}
+              title="New PowerShell Terminal"
+              className="p-1 rounded hover:bg-[#181c24] text-[#f0f2f5]"
+            >
+              <Plus className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => onCreateSession("cmd")}
+              title="New Command Prompt (cmd)"
+              className="px-1.5 py-0.5 rounded hover:bg-[#181c24] font-mono text-[10px] text-[#8b949e] hover:text-[#f0f2f5]"
+            >
+              cmd
+            </button>
+          </div>
+          <div className="flex items-center gap-0.5">
+            <button
+              type="button"
+              onClick={onToggleSplit}
+              title="Split Terminal"
+              className={`p-1 rounded hover:bg-[#181c24] ${terminalSplitOpen ? "text-[#F2B441]" : "text-[#8b949e]"}`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={onToggleMaximize}
+              title={maximized ? "Restore Panel Size" : "Maximize Panel Size"}
+              className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+            >
+              {maximized ? <Minimize2 className="w-3.5 h-3.5" /> : <Maximize2 className="w-3.5 h-3.5" />}
+            </button>
+          </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto p-1 space-y-0.5">
+          {terminalSessions.map((sess) => {
+            const active = sess.id === activeTerminalId;
+            return (
+              <div
+                key={sess.id}
+                onClick={() => onSelectSession(sess.id)}
+                className={`group px-2 py-1 rounded-[4px] flex items-center justify-between gap-1.5 cursor-pointer text-[12px] font-mono ${
+                  active
+                    ? "bg-[#181c24] text-[#f0f2f5] border-l-2 border-[#F2B441]"
+                    : "text-[#8b949e] hover:bg-[#181c24]/60 hover:text-[#f0f2f5]"
+                }`}
+              >
+                <span className="flex items-center gap-1.5 truncate">
+                  <TerminalIcon className="w-3.5 h-3.5 shrink-0" />
+                  <span className="truncate">{sess.name}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onCloseSession(sess.id);
+                  }}
+                  title="Kill / Clear Terminal"
+                  className="opacity-0 group-hover:opacity-100 p-0.5 rounded hover:text-[#FF7A8A]"
+                >
+                  <Trash2 className="w-3 h-3" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+      </div>
+    </div>
   );
 }
