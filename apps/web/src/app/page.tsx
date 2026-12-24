@@ -1,24 +1,51 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
+import dynamic from "next/dynamic";
 import { Loader2 } from "lucide-react";
-import { ActivityBar } from "@/components/ActivityBar";
 import { AuthModal } from "@/components/AuthModal";
-import { BottomPanel } from "@/components/BottomPanel";
-import { ChallengeBrowserModal } from "@/components/ChallengeBrowserModal";
-import { CodeEditorPane } from "@/components/CodeEditorPane";
-import { CommandPaletteModal } from "@/components/CommandPaletteModal";
 import { HomeScreen } from "@/components/HomeScreen";
-import { IdeModals } from "@/components/IdeModals";
-import { NewProjectModal } from "@/components/NewProjectModal";
-import { ProfileScreen } from "@/components/ProfileScreen";
-import { SettingsModal } from "@/components/SettingsModal";
-import { SideBar } from "@/components/SideBar";
-import { StatusBar } from "@/components/StatusBar";
-import { SyncConflictModal } from "@/components/SyncConflictModal";
 import { TopBar } from "@/components/TopBar";
 import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { useIdeStore } from "@/store/useIdeStore";
+
+const ActivityBar = dynamic(() =>
+  import("@/components/ActivityBar").then((m) => m.ActivityBar)
+);
+const SideBar = dynamic(() =>
+  import("@/components/SideBar").then((m) => m.SideBar)
+);
+const CodeEditorPane = dynamic(() =>
+  import("@/components/CodeEditorPane").then((m) => m.CodeEditorPane),
+  { ssr: false }
+);
+const BottomPanel = dynamic(() =>
+  import("@/components/BottomPanel").then((m) => m.BottomPanel)
+);
+const StatusBar = dynamic(() =>
+  import("@/components/StatusBar").then((m) => m.StatusBar)
+);
+const ProfileScreen = dynamic(() =>
+  import("@/components/ProfileScreen").then((m) => m.ProfileScreen)
+);
+const CommandPaletteModal = dynamic(() =>
+  import("@/components/CommandPaletteModal").then((m) => m.CommandPaletteModal)
+);
+const NewProjectModal = dynamic(() =>
+  import("@/components/NewProjectModal").then((m) => m.NewProjectModal)
+);
+const ChallengeBrowserModal = dynamic(() =>
+  import("@/components/ChallengeBrowserModal").then((m) => m.ChallengeBrowserModal)
+);
+const SyncConflictModal = dynamic(() =>
+  import("@/components/SyncConflictModal").then((m) => m.SyncConflictModal)
+);
+const IdeModals = dynamic(() =>
+  import("@/components/IdeModals").then((m) => m.IdeModals)
+);
+const SettingsModal = dynamic(() =>
+  import("@/components/SettingsModal").then((m) => m.SettingsModal)
+);
 
 export default function CourceLinkPage() {
   const { user, authLoading, activeScreen, bootstrap, editorSettings } = useIdeStore();
@@ -29,6 +56,17 @@ export default function CourceLinkPage() {
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  // Prevent transient script/worker Event rejections from surfacing a raw [object Event] overlay
+  useEffect(() => {
+    const onUnhandledRejection = (event: PromiseRejectionEvent) => {
+      if (event.reason instanceof Event) {
+        event.preventDefault();
+      }
+    };
+    window.addEventListener("unhandledrejection", onUnhandledRejection);
+    return () => window.removeEventListener("unhandledrejection", onUnhandledRejection);
+  }, []);
 
   useEffect(() => {
     const theme = EDITOR_THEMES.find((t) => t.id === editorSettings.theme) || EDITOR_THEMES[0];
