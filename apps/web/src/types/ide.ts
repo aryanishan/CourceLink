@@ -176,6 +176,8 @@ export interface DebugStep {
   function: string;
   locals: Record<string, string>;
   hit_breakpoint: boolean;
+  code?: string;
+  stdout?: string;
 }
 
 export interface ProfileStats {
