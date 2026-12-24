@@ -260,9 +260,11 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
       {
         label: "Preferences",
         submenu: [
+          { label: "Settings", shortcut: "Ctrl+,", onClick: () => useIdeStore.getState().setSettingsOpen(true) },
+          { label: "Themes & Fonts", onClick: () => useIdeStore.getState().setSettingsOpen(true) },
           { label: "Profile & Stats", onClick: () => setActiveScreen("profile") },
-          { label: "Language Runtimes", onClick: () => setActivityView("settings") },
-          { label: "Keyboard Shortcuts", onClick: () => setActiveIdeModal("shortcuts") },
+          { label: "Extensions & Runtimes", onClick: () => setActivityView("settings") },
+          { label: "Keyboard Shortcuts", shortcut: "Ctrl+K Ctrl+S", onClick: () => setActiveIdeModal("shortcuts") },
           { label: "Command Palette", shortcut: "Ctrl+Shift+P", onClick: () => setCommandPaletteOpen(true) },
         ],
       },
