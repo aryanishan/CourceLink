@@ -154,7 +154,7 @@ interface IdeState {
   isRunningSql: boolean;
   queryHistory: QueryHistoryEntry[];
   savedQueries: SavedQuery[];
-  bottomTabSql: "results" | "messages" | "history" | "saved" | "grader";
+  bottomTabSql: "results" | "messages" | "history" | "saved" | "grader" | "terminal";
 
   // SQL Practice Challenges
   challenges: SQLChallenge[];
@@ -178,7 +178,7 @@ interface IdeState {
   setBottomPanelHeight: (height: number) => void;
   setBottomCollapsed: (collapsed: boolean) => void;
   setBottomTabCode: (tab: "output" | "stdin" | "errors" | "debug" | "terminal" | "preview") => void;
-  setBottomTabSql: (tab: "results" | "messages" | "history" | "saved" | "grader") => void;
+  setBottomTabSql: (tab: "results" | "messages" | "history" | "saved" | "grader" | "terminal") => void;
   setStdin: (stdin: string) => void;
   setRunMode: (mode: RunMode) => void;
   setAutoSaveEnabled: (enabled: boolean) => void;
@@ -516,7 +516,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setCursorPosition: (cursorPosition) => set({ cursorPosition }),
   setBottomPanelHeight: (h) => set({ bottomPanelHeight: Math.max(120, Math.min(560, h)) }),
   setBottomCollapsed: (collapsed) => set({ bottomCollapsed: collapsed }),
-  setBottomTabCode: (tab) => set({ bottomTabCode: tab, bottomCollapsed: false }),
+  setBottomTabCode: (tab) =>
+    set((s) => ({
+      bottomTabCode: tab,
+      bottomTabSql: tab === "terminal" ? "terminal" : s.bottomTabSql,
+      bottomCollapsed: false,
+    })),
   setBottomTabSql: (tab) => set({ bottomTabSql: tab, bottomCollapsed: false }),
   setStdin: (stdin) => set({ stdin }),
   setRunMode: (runMode) => set({ runMode }),
