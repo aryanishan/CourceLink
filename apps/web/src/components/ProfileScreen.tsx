@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
+import { ArrowLeft } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import {
   buildSampleHeatmap,
@@ -22,6 +23,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     profileStats,
     updateProfileName,
     setActiveScreen,
+    goBack,
     projects,
   } = useIdeStore();
 
@@ -136,6 +138,16 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
 
       <main className="flex-1 overflow-y-auto px-5 md:px-8 py-8 pt-20 md:pt-8">
         <div className="max-w-[1200px] mx-auto space-y-6">
+          <div>
+            <button
+              type="button"
+              onClick={() => goBack()}
+              className="px-3 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12.5px] font-medium text-[#f0f2f5] inline-flex items-center gap-1.5 transition"
+            >
+              <ArrowLeft className="w-3.5 h-3.5 text-[#F2B441]" />
+              Back
+            </button>
+          </div>
           {/* 1. Profile Header */}
           <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
             <div className="flex items-center gap-4">
