@@ -2,7 +2,20 @@
 
 import React, { useEffect, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
-import { BookmarkPlus, HelpCircle, Lightbulb, Plus, X } from "lucide-react";
+import {
+  ArrowDownToLine,
+  ArrowRight,
+  ArrowUpFromLine,
+  BookmarkPlus,
+  HelpCircle,
+  Lightbulb,
+  Play,
+  Plus,
+  RotateCcw,
+  Square,
+  X,
+} from "lucide-react";
+import { editorBridge } from "@/lib/editorBridge";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtColor, getExtLabel } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -19,6 +32,17 @@ export function CodeEditorPane() {
     updateFileContent,
     saveFile,
     runActiveFile,
+    debugActiveFile,
+    debugPaused,
+    debugActiveLine,
+    debugStepIndex,
+    debugSteps,
+    debugContinue,
+    debugStepOver,
+    debugStepInto,
+    debugStepOut,
+    debugRestart,
+    stopExecution,
     sqlContent,
     setSqlContent,
     runSqlQuery,
@@ -28,7 +52,13 @@ export function CodeEditorPane() {
     selectChallenge,
     setCursorPosition,
     breakpoints,
+    breakpointsDisabled,
     toggleBreakpoint,
+    wordWrap,
+    minimapEnabled,
+    columnSelection,
+    ctrlClickMultiCursor,
+    editorSplitRight,
   } = useIdeStore();
 
   const [showHintIdx, setShowHintIdx] = useState(0);
@@ -52,30 +82,59 @@ export function CodeEditorPane() {
       )
     : null;
 
-  const isSqlFile = detected?.language.language_id === "sql" || (activeMode === "sql" && !activeFile);
+  const isSqlFile =
+    detected?.language.language_id === "sql" || (activeMode === "sql" && !activeFile);
   const editorLanguage = isSqlFile ? "sql" : detected?.language.editor_mode || "plaintext";
   const editorValue = activeFile ? activeFile.content : activeMode === "sql" ? sqlContent : "";
   const activeBreakpoints = activeFilePath ? breakpoints[activeFilePath] || [] : [];
 
+  // Update breakpoint & active debug line decorations
   useEffect(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     if (!editor || !monaco) return;
-    if (isSqlFile) {
-      decorationsRef.current = editor.deltaDecorations(decorationsRef.current, []);
-      return;
-    }
-    const decs = activeBreakpoints.map((ln) => ({
-      range: new monaco.Range(ln, 1, ln, 1),
-      options: {
-        isWholeLine: false,
-        glyphMarginClassName: "courcelink-bp-dot",
-        glyphMarginHoverMessage: { value: `Breakpoint on line ${ln} (click to remove)` },
-      },
-    }));
-    decorationsRef.current = editor.deltaDecorations(decorationsRef.current, decs);
-  }, [activeBreakpoints, isSqlFile, activeFilePath]);
 
+    const decs: {
+      range: unknown;
+      options: Record<string, unknown>;
+    }[] = [];
+
+    if (!isSqlFile) {
+      activeBreakpoints.forEach((ln) => {
+        decs.push({
+          range: new monaco.Range(ln, 1, ln, 1),
+          options: {
+            isWholeLine: false,
+            glyphMarginClassName: breakpointsDisabled
+              ? "courcelink-bp-dot-disabled"
+              : "courcelink-bp-dot",
+            glyphMarginHoverMessage: {
+              value: `Breakpoint on line ${ln} (click to remove)`,
+            },
+          },
+        });
+      });
+    }
+
+    if (debugActiveLine && debugActiveLine > 0) {
+      decs.push({
+        range: new monaco.Range(debugActiveLine, 1, debugActiveLine, 1),
+        options: {
+          isWholeLine: true,
+          className: "courcelink-debug-line",
+          glyphMarginClassName: "courcelink-debug-arrow",
+          glyphMarginHoverMessage: {
+            value: `Executing line ${debugActiveLine}`,
+          },
+        },
+      });
+      editor.revealLineInCenter(debugActiveLine);
+    }
+
+    decorationsRef.current = editor.deltaDecorations(decorationsRef.current, decs);
+  }, [activeBreakpoints, breakpointsDisabled, debugActiveLine, isSqlFile, activeFilePath]);
+
+  // Register SQL autocomplete
   useEffect(() => {
     const monaco = monacoRef.current;
     if (!monaco) return;
@@ -108,9 +167,16 @@ export function CodeEditorPane() {
     };
   }, [sqlSchema]);
 
+  useEffect(() => {
+    return () => {
+      editorBridge.unregister();
+    };
+  }, []);
+
   const handleMount: OnMount = (editor, monaco) => {
     editorRef.current = editor;
     monacoRef.current = monaco;
+    editorBridge.register(editor, monaco);
 
     monaco.editor.defineTheme("universal-ide-theme", {
       base: "vs-dark",
@@ -128,10 +194,10 @@ export function CodeEditorPane() {
     monaco.editor.setTheme("universal-ide-theme");
 
     editor.onDidChangeCursorPosition((e) => {
-      setCursorPosition({
-        line: e.position.lineNumber,
-        column: e.position.column,
-      });
+      const pos = { line: e.position.lineNumber, column: e.position.column };
+      setCursorPosition(pos);
+      const p = useIdeStore.getState().activeFilePath;
+      if (p) editorBridge.recordLocation({ path: p, ...pos });
     });
 
     editor.onMouseDown((e) => {
@@ -141,7 +207,7 @@ export function CodeEditorPane() {
       ) {
         const line = e.target.position?.lineNumber;
         const path = useIdeStore.getState().activeFilePath;
-        if (line && path && useIdeStore.getState().activeMode === "code") {
+        if (line && path) {
           toggleBreakpoint(path, line);
         }
       }
@@ -151,11 +217,30 @@ export function CodeEditorPane() {
       void saveFile();
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-      if (useIdeStore.getState().activeMode === "sql") {
+      const st = useIdeStore.getState();
+      if (st.activeMode === "sql") {
         void runSqlQuery();
       } else {
         void runActiveFile();
       }
+    });
+    editor.addCommand(monaco.KeyCode.F5, () => {
+      const st = useIdeStore.getState();
+      if (st.debugPaused) debugContinue();
+      else void debugActiveFile();
+    });
+    editor.addCommand(monaco.KeyCode.F10, () => {
+      if (useIdeStore.getState().debugPaused) debugStepOver();
+    });
+    editor.addCommand(monaco.KeyCode.F11, () => {
+      if (useIdeStore.getState().debugPaused) debugStepInto();
+    });
+    editor.addCommand(monaco.KeyMod.Shift | monaco.KeyCode.F11, () => {
+      if (useIdeStore.getState().debugPaused) debugStepOut();
+    });
+    editor.addCommand(monaco.KeyCode.F9, () => {
+      const st = useIdeStore.getState();
+      if (st.activeFilePath) toggleBreakpoint(st.activeFilePath, st.cursorPosition.line);
     });
   };
 
@@ -170,6 +255,10 @@ export function CodeEditorPane() {
     setAddingTabFile(false);
   };
 
+  const secondSplitFile = editorSplitRight
+    ? files.find((f) => f.path !== activeFilePath) || activeFile
+    : null;
+
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#0a0c10]">
       <style>{`
@@ -181,9 +270,29 @@ export function CodeEditorPane() {
           margin-left: 5px;
           margin-top: 5px;
         }
+        .courcelink-bp-dot-disabled {
+          border: 2px solid #8b949e;
+          border-radius: 9999px;
+          width: 9px !important;
+          height: 9px !important;
+          margin-left: 5px;
+          margin-top: 5px;
+        }
+        .courcelink-debug-line {
+          background: rgba(242, 180, 65, 0.18) !important;
+          border-left: 2px solid #F2B441;
+        }
+        .courcelink-debug-arrow {
+          background: #F2B441;
+          clip-path: polygon(0 20%, 60% 20%, 60% 0, 100% 50%, 60% 100%, 60% 80%, 0 80%);
+          width: 11px !important;
+          height: 11px !important;
+          margin-left: 4px;
+          margin-top: 4px;
+        }
       `}</style>
 
-      {/* Unified 40px Tab Bar for ALL languages including .sql */}
+      {/* Unified 40px Tab Bar */}
       <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
         <div className="flex items-center h-full overflow-x-auto">
           {openTabs.map((tabPath) => {
@@ -253,6 +362,63 @@ export function CodeEditorPane() {
             </button>
           )}
         </div>
+
+        {/* Floating VS Code Interactive Debug Toolbar when Paused Line-by-Line */}
+        {debugPaused && (
+          <div className="mx-2 px-2 py-1 rounded-[6px] bg-[#181c24] border border-[#F2B441]/50 flex items-center gap-1 shrink-0">
+            <span className="text-[11px] font-mono text-[#F2B441] pr-1.5 border-r border-[#232834]">
+              Line {debugActiveLine} ({debugStepIndex + 1}/{debugSteps.length})
+            </span>
+            <button
+              type="button"
+              onClick={debugContinue}
+              title="Continue (F5)"
+              className="p-1 rounded hover:bg-[#232834] text-[#72D690]"
+            >
+              <Play className="w-3.5 h-3.5 fill-current" />
+            </button>
+            <button
+              type="button"
+              onClick={debugStepOver}
+              title="Step Over (F10)"
+              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+            >
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={debugStepInto}
+              title="Step Into (F11)"
+              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+            >
+              <ArrowDownToLine className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={debugStepOut}
+              title="Step Out (Shift+F11)"
+              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+            >
+              <ArrowUpFromLine className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void debugRestart()}
+              title="Restart Debugging (Ctrl+Shift+F5)"
+              className="p-1 rounded hover:bg-[#232834] text-[#F2B441]"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => void stopExecution()}
+              title="Stop Debugging (Shift+F5)"
+              className="p-1 rounded hover:bg-[#232834] text-[#FF7A8A]"
+            >
+              <Square className="w-3 h-3 fill-current" />
+            </button>
+          </div>
+        )}
 
         {isSqlFile && (
           <div className="px-3 flex items-center gap-2 shrink-0">
@@ -347,47 +513,84 @@ export function CodeEditorPane() {
         </div>
       )}
 
-      {/* Monaco Editor */}
-      <div className="flex-1 min-h-0 relative">
-        {!activeFile && !isSqlFile ? (
-          <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
-            <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
-            <p className="text-[12px] max-w-sm">
-              Select a file from Explorer or click <strong>+</strong> to create a file by extension ({getExtLabel(".py")}, .cpp, .java, .sql).
-            </p>
+      {/* Monaco Editor (with optional Split Right group) */}
+      <div className="flex-1 min-h-0 flex relative">
+        <div className="flex-1 min-w-0 relative">
+          {!activeFile && !isSqlFile ? (
+            <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
+              <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
+              <p className="text-[12px] max-w-sm">
+                Select a file from Explorer or click <strong>+</strong> to create a file by extension ({getExtLabel(".py")}, .cpp, .java, .sql).
+              </p>
+            </div>
+          ) : (
+            <Editor
+              height="100%"
+              theme="universal-ide-theme"
+              language={editorLanguage}
+              value={editorValue}
+              onMount={handleMount}
+              onChange={(val) => {
+                const next = val ?? "";
+                if (activeFile) {
+                  updateFileContent(activeFile.path, next);
+                  if (isSqlFile) setSqlContent(next);
+                  const pos = editorRef.current?.getPosition?.();
+                  if (pos) {
+                    editorBridge.recordEditLocation({
+                      path: activeFile.path,
+                      line: pos.lineNumber,
+                      column: pos.column,
+                    });
+                  }
+                } else if (isSqlFile) {
+                  setSqlContent(next);
+                }
+              }}
+              options={{
+                fontSize: 13.5,
+                lineHeight: 20,
+                fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                fontLigatures: false,
+                minimap: { enabled: minimapEnabled },
+                glyphMargin: true,
+                scrollBeyondLastLine: false,
+                automaticLayout: true,
+                tabSize: 4,
+                wordWrap: wordWrap ? "on" : "off",
+                columnSelection,
+                multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
+                renderLineHighlight: "line",
+                padding: { top: 12 },
+                overviewRulerBorder: false,
+              }}
+            />
+          )}
+        </div>
+
+        {editorSplitRight && secondSplitFile && (
+          <div className="w-[45%] border-l border-[#232834] flex flex-col min-w-0 bg-[#0a0c10]">
+            <div className="h-[32px] px-3 bg-[#11141a] border-b border-[#232834] flex items-center justify-between text-[12px] font-mono text-[#8b949e]">
+              <span>Split: {secondSplitFile.path}</span>
+            </div>
+            <div className="flex-1 min-h-0">
+              <Editor
+                height="100%"
+                theme="universal-ide-theme"
+                language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
+                value={secondSplitFile.content}
+                onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
+                options={{
+                  fontSize: 13,
+                  lineHeight: 19,
+                  fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
+                  minimap: { enabled: false },
+                  scrollBeyondLastLine: false,
+                  automaticLayout: true,
+                }}
+              />
+            </div>
           </div>
-        ) : (
-          <Editor
-            height="100%"
-            theme="universal-ide-theme"
-            language={editorLanguage}
-            value={editorValue}
-            onMount={handleMount}
-            onChange={(val) => {
-              const next = val ?? "";
-              if (activeFile) {
-                updateFileContent(activeFile.path, next);
-                if (isSqlFile) setSqlContent(next);
-              } else if (isSqlFile) {
-                setSqlContent(next);
-              }
-            }}
-            options={{
-              fontSize: 13.5,
-              lineHeight: 20,
-              fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
-              fontLigatures: false,
-              minimap: { enabled: false },
-              glyphMargin: !isSqlFile,
-              scrollBeyondLastLine: false,
-              automaticLayout: true,
-              tabSize: 4,
-              wordWrap: "off",
-              renderLineHighlight: "line",
-              padding: { top: 12 },
-              overviewRulerBorder: false,
-            }}
-          />
         )}
       </div>
     </div>
