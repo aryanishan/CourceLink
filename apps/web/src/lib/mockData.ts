@@ -77,6 +77,93 @@ FROM (
 WHERE r = 1;`,
 };
 
+export const HOME_HIGHLIGHTS = [
+  {
+    id: "hl-ide",
+    badge: "Core IDE",
+    color: "#6FA8FF",
+    title: "Multi-Language Code + Step Debugger",
+    desc: "Write Python, C++, C, Java, JS/TS, and Go in Monaco Editor. Toggle breakpoints and inspect local variables without installing a single compiler.",
+    cta: "Open Code Editor",
+    targetScreen: "editor" as const,
+  },
+  {
+    id: "hl-sql",
+    badge: "SQL Lab",
+    color: "#4FD1B8",
+    title: "PostgreSQL, DuckDB & SQLite Practice",
+    desc: "Run real PostgreSQL (PGlite) and DuckDB-Wasm directly in your browser, import CSV datasets, and validate queries with our semantic SQL grader.",
+    cta: "Launch SQL Lab",
+    targetScreen: "sql" as const,
+  },
+  {
+    id: "hl-new",
+    badge: "What's New",
+    color: "#F2B441",
+    title: "Interactive Breakpoints & Hybrid Sync",
+    desc: "New Debug trace panel for Python & C++, plus direct local folder access with conflict-safe cloud synchronization and ZIP portability.",
+    cta: "Try Practice Track",
+    targetScreen: "practice" as const,
+  },
+];
+
+export const HOME_REVIEWS = [
+  {
+    id: "rev-1",
+    name: "Aarav Mehta",
+    role: "CS Undergrad • Bengaluru",
+    quote:
+      "I used to waste hours configuring MinGW and JDK in lab sessions. With CourceLink I just name main.cpp or Main.java and run immediately.",
+    rating: 5,
+  },
+  {
+    id: "rev-2",
+    name: "Sana Kapoor",
+    role: "Data Engineering Mentor",
+    quote:
+      "Having PostgreSQL (PGlite) and DuckDB right next to code workspaces is a game-changer for teaching window functions and JOIN semantics.",
+    rating: 5,
+  },
+  {
+    id: "rev-3",
+    name: "Rohan Verma",
+    role: "Backend Developer",
+    quote:
+      "Local folder mode plus conflict-safe cloud sync lets me prototype on any machine and export clean ZIP archives anytime.",
+    rating: 5,
+  },
+];
+
+export const SAMPLE_RECENT_PROJECTS: MockRecentProject[] = [
+  {
+    id: "sample-1",
+    name: "student-grades",
+    ext: ".py",
+    mainFile: "main.py, 5 files",
+    fileCount: 5,
+    storage: "Cloud",
+    lastEdited: "12 min ago",
+  },
+  {
+    id: "sample-2",
+    name: "dsa-practice",
+    ext: ".cpp",
+    mainFile: "binary_search.cpp, 14 files",
+    fileCount: 14,
+    storage: "Local",
+    lastEdited: "Yesterday",
+  },
+  {
+    id: "sample-3",
+    name: "sales-analysis",
+    ext: ".sql",
+    mainFile: "monthly_revenue.sql, 6 files",
+    fileCount: 6,
+    storage: "Cloud",
+    lastEdited: "22 Dec",
+  },
+];
+
 // Generates deterministic 52x7 activity heatmap sample for demo preview when user has 0 DB history
 export function buildSampleHeatmap(): { date: string; count: number }[] {
   const days: { date: string; count: number }[] = [];
