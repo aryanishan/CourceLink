@@ -83,8 +83,10 @@ func (s *Server) Handler() http.Handler {
 	prot.HandleFunc("GET /v1/executions", s.handleListExecutions)
 	prot.HandleFunc("GET /v1/executions/{id}", s.handleGetExecution)
 	prot.HandleFunc("POST /v1/executions/{id}/cancel", s.handleCancelExecution)
+	prot.HandleFunc("POST /v1/executions/{id}/stdin", s.handleExecutionStdin)
 	prot.HandleFunc("GET /v1/executions/{id}/stream", s.handleStreamExecution)
 	prot.HandleFunc("POST /v1/terminal/exec", s.handleTerminalExec)
+	prot.HandleFunc("POST /v1/terminal/start", s.handleTerminalStart)
 
 	// SQL Sessions & Queries
 	prot.HandleFunc("POST /v1/sql/sessions", s.handleCreateSQLSession)
@@ -725,6 +727,61 @@ func (s *Server) handleCancelExecution(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{"job": job})
+}
+
+func (s *Server) handleExecutionStdin(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	var body struct {
+		Input string `json:"input"`
+		EOF   bool   `json:"eof"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid stdin payload")
+		return
+	}
+	if err := s.execMgr.WriteStdin(r.PathValue("id"), claims.UserID, body.Input, body.EOF); err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
+}
+
+func (s *Server) handleTerminalStart(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	var body struct {
+		ProjectID   string `json:"project_id"`
+		Shell       string `json:"shell"`
+		CwdRel      string `json:"cwd_rel"`
+		Command     string `json:"command"`
+		InlineFiles []struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid terminal request")
+		return
+	}
+	if body.ProjectID == "" {
+		body.ProjectID = "default"
+	}
+	var files []models.ProjectFile
+	for _, inf := range body.InlineFiles {
+		files = append(files, models.ProjectFile{Path: inf.Path, Content: inf.Content})
+	}
+	job, err := s.execMgr.SubmitTerminalCommand(execution.TerminalRequest{
+		UserID:    claims.UserID,
+		ProjectID: body.ProjectID,
+		Shell:     body.Shell,
+		CwdRel:    body.CwdRel,
+		Command:   body.Command,
+		Files:     files,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusAccepted, map[string]interface{}{"job": job})
 }
 
 func (s *Server) handleTerminalExec(w http.ResponseWriter, r *http.Request) {
