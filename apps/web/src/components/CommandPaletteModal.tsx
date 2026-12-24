@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import { Bug, Command, Database, Home, Play, Terminal, User } from "lucide-react";
-import { getExtColor, getExtLabel } from "@/lib/mockData";
+import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function CommandPaletteModal() {
@@ -42,6 +42,9 @@ export function CommandPaletteModal() {
       } else if (mod && (e.key === "`" || e.code === "Backquote")) {
         e.preventDefault();
         useIdeStore.getState().setBottomTabCode("terminal");
+      } else if (mod && e.key === ",") {
+        e.preventDefault();
+        useIdeStore.getState().setSettingsOpen(!useIdeStore.getState().settingsOpen);
       } else if (mod && e.shiftKey && e.key.toLowerCase() === "e") {
         e.preventDefault();
         useIdeStore.getState().setActivityView("explorer");
@@ -80,14 +83,7 @@ export function CommandPaletteModal() {
       id: `file:${f.path}`,
       title: f.path,
       subtitle: `Open in Editor`,
-      icon: (
-        <span
-          className="px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold text-[#0a0c10]"
-          style={{ backgroundColor: getExtColor(f.path) }}
-        >
-          {getExtLabel(f.path)}
-        </span>
-      ),
+      icon: <FileTypeIcon filename={f.path} />,
       action: () => {
         selectFile(f.path);
         setActiveScreen("editor");
@@ -95,6 +91,13 @@ export function CommandPaletteModal() {
     }));
 
     const cmdItems = [
+      {
+        id: "cmd:settings",
+        title: "> Preferences: Open Settings (UI)",
+        subtitle: "Ctrl+,",
+        icon: <Command className="w-3.5 h-3.5 text-[#F2B441]" />,
+        action: () => useIdeStore.getState().setSettingsOpen(true),
+      },
       {
         id: "cmd:home",
         title: "> Go to Home",
