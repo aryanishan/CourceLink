@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
   BookmarkPlus,
+  ChevronRight,
   HelpCircle,
   Lightbulb,
   Plus,
@@ -16,6 +17,9 @@ import { useIdeStore } from "@/store/useIdeStore";
 export function CodeEditorPane() {
   const {
     activeMode,
+    activeProject,
+    localFolderName,
+    workspaceMode,
     files,
     openTabs,
     activeFilePath,
@@ -92,7 +96,7 @@ export function CodeEditorPane() {
   const handleMount: OnMount = (editor, monaco) => {
     monacoRef.current = monaco;
 
-    monaco.editor.defineTheme("devhub-dark", {
+    monaco.editor.defineTheme("courcelink-obsidian", {
       base: "vs-dark",
       inherit: true,
       rules: [],
@@ -105,7 +109,7 @@ export function CodeEditorPane() {
         "editorCursor.foreground": "#f2c94c",
       },
     });
-    monaco.editor.setTheme("devhub-dark");
+    monaco.editor.setTheme("courcelink-obsidian");
 
     editor.onDidChangeCursorPosition((e) => {
       setCursorPosition({
@@ -139,11 +143,23 @@ export function CodeEditorPane() {
     setAddingTabFile(false);
   };
 
+  const workspaceRootName =
+    workspaceMode === "local" && localFolderName
+      ? localFolderName
+      : activeProject?.name || "workspace";
+
+  const breadcrumbParts =
+    activeMode === "sql"
+      ? ["SQL Lab", activeChallenge ? activeChallenge.title : "query.sql"]
+      : activeFile
+      ? [workspaceRootName, ...activeFile.path.split("/")]
+      : [workspaceRootName];
+
   return (
     <div className="flex-1 flex flex-col min-w-0 bg-[#0b0e14]">
       {/* Tab Bar */}
       {activeMode === "code" ? (
-        <div className="h-[42px] bg-[#0d1117] border-b border-[#1e2532] px-2 pt-1.5 flex items-end gap-1 overflow-x-auto select-none shrink-0">
+        <div className="h-[38px] bg-[#0d1117] border-b border-[#1e2532] px-2 pt-1 flex items-end gap-1 overflow-x-auto select-none shrink-0">
           {openTabs.map((tabPath) => {
             const f = files.find((x) => x.path === tabPath);
             const active = tabPath === activeFilePath;
@@ -152,12 +168,15 @@ export function CodeEditorPane() {
               <div
                 key={tabPath}
                 onClick={() => selectFile(tabPath)}
-                className={`group h-[34px] px-3 flex items-center gap-2 rounded-t-lg text-[13px] cursor-pointer shrink-0 transition ${
+                className={`group h-[32px] px-3 flex items-center gap-2 rounded-t-lg text-[12.5px] cursor-pointer shrink-0 transition relative ${
                   active
                     ? "bg-[#0b0e14] text-white border border-b-0 border-[#1e2532]"
                     : "text-[#8b949e] hover:text-[#e2e8f0] hover:bg-[#131823]/60"
                 }`}
               >
+                {active && (
+                  <span className="absolute top-0 left-2 right-2 h-[2px] rounded-full bg-[#38bdf8]" />
+                )}
                 <FileTypeIcon filename={tabName} />
                 <span>{tabName}</span>
                 <button
@@ -193,7 +212,7 @@ export function CodeEditorPane() {
                   if (!newTabFilename.trim()) setAddingTabFile(false);
                 }}
                 placeholder="filename.ext"
-                className="w-32 px-2 py-1 rounded bg-[#141923] border border-[#f2c94c] text-[12px] text-white focus:outline-none"
+                className="w-32 px-2 py-0.5 rounded bg-[#141923] border border-[#f2c94c] text-[12px] text-white focus:outline-none"
               />
             </form>
           ) : (
@@ -201,20 +220,21 @@ export function CodeEditorPane() {
               type="button"
               onClick={() => setAddingTabFile(true)}
               title="New file by extension"
-              className="mb-1 ml-1 p-1.5 rounded-md hover:bg-[#161c28] text-[#64748b] hover:text-white transition"
+              className="mb-1 ml-1 p-1 rounded-md hover:bg-[#161c28] text-[#64748b] hover:text-white transition"
             >
-              <Plus className="w-4 h-4" />
+              <Plus className="w-3.5 h-3.5" />
             </button>
           )}
         </div>
       ) : (
-        <div className="h-[42px] bg-[#0d1117] border-b border-[#1e2532] px-3 pt-1.5 flex items-end justify-between select-none shrink-0">
-          <div className="h-[34px] px-3 bg-[#0b0e14] border border-b-0 border-[#1e2532] rounded-t-lg flex items-center gap-2 text-[13px] text-white">
+        <div className="h-[38px] bg-[#0d1117] border-b border-[#1e2532] px-3 pt-1 flex items-end justify-between select-none shrink-0">
+          <div className="h-[32px] px-3 bg-[#0b0e14] border border-b-0 border-[#1e2532] rounded-t-lg flex items-center gap-2 text-[12.5px] text-white relative">
+            <span className="absolute top-0 left-2 right-2 h-[2px] rounded-full bg-[#38bdf8]" />
             <FileTypeIcon filename="query.sql" />
             <span>{activeChallenge ? `${activeChallenge.id}.sql` : "query.sql"}</span>
           </div>
 
-          <div className="pb-1.5 flex items-center gap-2">
+          <div className="pb-1 flex items-center gap-2">
             {savingQueryName ? (
               <form
                 onSubmit={(e) => {
@@ -244,12 +264,30 @@ export function CodeEditorPane() {
               <button
                 type="button"
                 onClick={() => setSavingQueryName(true)}
-                className="px-2.5 py-1 rounded-md hover:bg-[#161c28] text-[12px] text-[#cbd5e1] flex items-center gap-1"
+                className="px-2.5 py-0.5 rounded-md hover:bg-[#161c28] text-[12px] text-[#cbd5e1] flex items-center gap-1"
               >
                 <BookmarkPlus className="w-3.5 h-3.5" /> Save Query
               </button>
             )}
           </div>
+        </div>
+      )}
+
+      {/* Breadcrumbs Bar */}
+      {(activeMode === "sql" || activeFile) && (
+        <div className="h-[24px] bg-[#0b0e14] border-b border-[#1e2532]/70 px-3 flex items-center gap-1 text-[11px] text-[#64748b] select-none shrink-0 overflow-x-auto">
+          {breadcrumbParts.map((part, idx) => {
+            const isLast = idx === breadcrumbParts.length - 1;
+            return (
+              <React.Fragment key={`${part}-${idx}`}>
+                {idx > 0 && <ChevronRight className="w-3 h-3 text-[#475569] shrink-0" />}
+                <span className={`flex items-center gap-1 shrink-0 ${isLast ? "text-[#cbd5e1]" : ""}`}>
+                  {isLast && <FileTypeIcon filename={part} />}
+                  {part}
+                </span>
+              </React.Fragment>
+            );
+          })}
         </div>
       )}
 
@@ -259,7 +297,7 @@ export function CodeEditorPane() {
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
               <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded bg-[#1a2744] text-[#93c5fd] text-[10px] font-semibold uppercase">
+                <span className="px-2 py-0.5 rounded bg-[#1a2744] text-[#38bdf8] text-[10px] font-semibold uppercase">
                   {activeChallenge.difficulty}
                 </span>
                 <span className="text-[11px] text-[#64748b]">{activeChallenge.topic}</span>
@@ -321,7 +359,7 @@ export function CodeEditorPane() {
         ) : (
           <Editor
             height="100%"
-            theme="devhub-dark"
+            theme="courcelink-obsidian"
             language={editorLanguage}
             value={editorValue}
             onMount={handleMount}
@@ -337,13 +375,13 @@ export function CodeEditorPane() {
               fontSize: 14,
               lineHeight: 22,
               fontFamily: "'JetBrains Mono', Consolas, 'Fira Code', monospace",
-              minimap: { enabled: false },
+              minimap: { enabled: true, maxColumn: 80, renderCharacters: false },
               scrollBeyondLastLine: false,
               automaticLayout: true,
               tabSize: 2,
               wordWrap: "off",
               renderLineHighlight: "line",
-              padding: { top: 14 },
+              padding: { top: 10 },
               overviewRulerBorder: false,
             }}
           />
