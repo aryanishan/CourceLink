@@ -170,3 +170,32 @@ export interface SyncConflict {
   cloud_file: WorkspaceFile;
   local_content: string;
 }
+
+export interface DebugStep {
+  line: number;
+  function: string;
+  locals: Record<string, string>;
+  hit_breakpoint: boolean;
+}
+
+export interface ProfileStats {
+  total_runs: number;
+  code_runs: number;
+  sql_queries: number;
+  challenges_solved: number;
+  total_challenges: number;
+  projects_count: number;
+  day_streak: number;
+  active_days: number;
+  heatmap: { date: string; count: number }[];
+  languages: { language_id: string; label: string; ext: string; runs: number }[];
+  topic_progress: { topic: string; solved: number; total: number }[];
+  recent_activity: {
+    id: string;
+    ext: string;
+    title: string;
+    outcome: string;
+    ok: boolean;
+    created_at: string;
+  }[];
+}
