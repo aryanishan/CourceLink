@@ -6,6 +6,7 @@ import {
   detectLanguageClient,
   detectLanguageFromContent,
 } from "@/lib/languageRegistry";
+import type { EditorThemeId } from "@/lib/editorThemes";
 import {
   buildHtmlPreviewSrcDoc,
   runJavaScriptInWorker,
@@ -37,6 +38,74 @@ import type {
   WorkspaceFile,
   WorkspaceType,
 } from "@/types/ide";
+
+export interface IdeSettings {
+  theme: EditorThemeId;
+  fontSize: number;
+  fontFamily: string;
+  fontWeight: "400" | "500" | "600" | "700";
+  fontItalic: boolean;
+  fontLigatures: boolean;
+  lineHeight: number;
+  tabSize: 2 | 4 | 8;
+  insertSpaces: boolean;
+  lineNumbers: "on" | "off" | "relative" | "interval";
+  cursorStyle: "line" | "block" | "underline" | "line-thin" | "block-outline";
+  cursorBlinking: "blink" | "smooth" | "phase" | "expand" | "solid";
+  renderWhitespace: "none" | "boundary" | "selection" | "all";
+  bracketPairColorization: boolean;
+  autoClosingBrackets: "always" | "languageDefined" | "beforeWhitespace" | "never";
+  smoothScrolling: boolean;
+  formatOnSave: boolean;
+  autoSaveDelay: number;
+  layoutDensity: "default" | "compact";
+  terminalFontSize: number;
+  terminalDefaultShell: TerminalShell;
+}
+
+export const DEFAULT_IDE_SETTINGS: IdeSettings = {
+  theme: "courcelink-dark",
+  fontSize: 13.5,
+  fontFamily: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
+  fontWeight: "400",
+  fontItalic: false,
+  fontLigatures: false,
+  lineHeight: 20,
+  tabSize: 4,
+  insertSpaces: true,
+  lineNumbers: "on",
+  cursorStyle: "line",
+  cursorBlinking: "blink",
+  renderWhitespace: "selection",
+  bracketPairColorization: true,
+  autoClosingBrackets: "languageDefined",
+  smoothScrolling: true,
+  formatOnSave: false,
+  autoSaveDelay: 1200,
+  layoutDensity: "default",
+  terminalFontSize: 12.5,
+  terminalDefaultShell: "powershell",
+};
+
+function loadSavedSettings(): IdeSettings {
+  if (typeof window === "undefined") return DEFAULT_IDE_SETTINGS;
+  try {
+    const raw = localStorage.getItem("courcelink_settings");
+    if (!raw) return DEFAULT_IDE_SETTINGS;
+    return { ...DEFAULT_IDE_SETTINGS, ...JSON.parse(raw) };
+  } catch {
+    return DEFAULT_IDE_SETTINGS;
+  }
+}
+
+function persistSettings(s: IdeSettings) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem("courcelink_settings", JSON.stringify(s));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export type ActiveMode = "code" | "sql";
 export type ActiveScreen = "home" | "editor" | "sql" | "practice" | "profile";
@@ -115,6 +184,8 @@ interface IdeState {
   editorSplitRight: boolean;
   searchReplaceOpen: boolean;
   activeIdeModal: IdeModalType;
+  settingsOpen: boolean;
+  editorSettings: IdeSettings;
   ideNotice: string | null;
   profileStats: ProfileStats | null;
   projects: Project[];
@@ -204,6 +275,9 @@ interface IdeState {
   setEditorSplitRight: (split: boolean) => void;
   setSearchReplaceOpen: (open: boolean) => void;
   setActiveIdeModal: (modal: IdeModalType) => void;
+  setSettingsOpen: (open: boolean) => void;
+  updateSettings: (partial: Partial<IdeSettings>) => void;
+  resetSettings: () => void;
   setIdeNotice: (notice: string | null) => void;
   closeAllTabs: () => void;
   saveAllFiles: () => Promise<void>;
@@ -294,6 +368,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   editorSplitRight: false,
   searchReplaceOpen: false,
   activeIdeModal: null,
+  settingsOpen: false,
+  editorSettings: loadSavedSettings(),
   ideNotice: null,
   profileStats: null,
   projects: [],
@@ -572,6 +648,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setEditorSplitRight: (editorSplitRight) => set({ editorSplitRight }),
   setSearchReplaceOpen: (searchReplaceOpen) => set({ searchReplaceOpen }),
   setActiveIdeModal: (activeIdeModal) => set({ activeIdeModal }),
+  setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
+  updateSettings: (partial) =>
+    set((s) => {
+      const next = { ...s.editorSettings, ...partial };
+      persistSettings(next);
+      return { editorSettings: next };
+    }),
+  resetSettings: () => {
+    persistSettings(DEFAULT_IDE_SETTINGS);
+    set({ editorSettings: DEFAULT_IDE_SETTINGS, wordWrap: false, minimapEnabled: false, autoSaveEnabled: true });
+  },
   setIdeNotice: (ideNotice) => set({ ideNotice }),
   setTerminalSplitOpen: (terminalSplitOpen) => set({ terminalSplitOpen }),
 
@@ -1154,7 +1241,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     if (get().autoSaveEnabled) {
       autosaveTimer = setTimeout(() => {
         void get().saveFile(path);
-      }, 1200);
+      }, get().editorSettings.autoSaveDelay || 1200);
     }
   },
 
