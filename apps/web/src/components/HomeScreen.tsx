@@ -59,6 +59,44 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
     setBrowserSupportsDirectFS(supportsFileSystemAccess());
   }, []);
 
+  useEffect(() => {
+    const container = mainScrollRef.current;
+    if (!container) return;
+
+    const updateActiveSectionOnScroll = () => {
+      const atBottom =
+        container.scrollTop + container.clientHeight >= container.scrollHeight - 8;
+      if (atBottom && OUTLINE_SECTIONS.length > 0) {
+        setActiveSection(OUTLINE_SECTIONS[OUTLINE_SECTIONS.length - 1].id);
+        return;
+      }
+
+      const threshold = container.getBoundingClientRect().top + 140;
+      let currentId = OUTLINE_SECTIONS[0]?.id ?? "overview";
+
+      for (const section of OUTLINE_SECTIONS) {
+        const el = document.getElementById(section.id);
+        if (!el) continue;
+        if (el.getBoundingClientRect().top <= threshold) {
+          currentId = section.id;
+        }
+      }
+
+      setActiveSection(currentId);
+    };
+
+    updateActiveSectionOnScroll();
+    container.addEventListener("scroll", updateActiveSectionOnScroll, {
+      passive: true,
+    });
+    window.addEventListener("resize", updateActiveSectionOnScroll);
+
+    return () => {
+      container.removeEventListener("scroll", updateActiveSectionOnScroll);
+      window.removeEventListener("resize", updateActiveSectionOnScroll);
+    };
+  }, []);
+
   const ensureSession = async () => {
     if (!useIdeStore.getState().user) {
       await demoLogin();
