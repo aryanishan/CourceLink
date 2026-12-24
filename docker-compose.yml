@@ -1,0 +1,65 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: courcelink
+      POSTGRES_PASSWORD: courcelink_dev_password
+      POSTGRES_DB: courcelink_control
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./infra/db/migrations/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U courcelink -d courcelink_control"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+
+  minio:
+    image: minio/minio:latest
+    command: server /data --console-address ":9001"
+    environment:
+      MINIO_ROOT_USER: courcelink
+      MINIO_ROOT_PASSWORD: courcelink_minio_secret
+    ports:
+      - "9000:9000"
+      - "9001:9001"
+    volumes:
+      - miniodata:/data
+
+  api:
+    build:
+      context: ./apps/api
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      API_PORT: 8080
+      FRONTEND_ORIGIN: http://localhost:3000
+      CONTROL_DB_DRIVER: postgres
+      CONTROL_DB_DSN: postgres://courcelink:courcelink_dev_password@postgres:5432/courcelink_control?sslmode=disable
+      JWT_SECRET: change-me-in-production-32-bytes-minimum
+      OBJECT_STORE_DIR: /app/data/objects
+      SQL_DATA_DIR: /app/data/sql_sessions
+    ports:
+      - "8080:8080"
+
+  web:
+    build:
+      context: ./apps/web
+      args:
+        NEXT_PUBLIC_API_BASE_URL: http://localhost:8080
+    depends_on:
+      - api
+    ports:
+      - "3000:3000"
+
+volumes:
+  pgdata:
+  miniodata:
