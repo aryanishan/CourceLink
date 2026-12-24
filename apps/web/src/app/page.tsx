@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { Loader2 } from "lucide-react";
 import { ActivityBar } from "@/components/ActivityBar";
 import { AuthScreen } from "@/components/AuthScreen";
@@ -13,15 +13,25 @@ import { SideBar } from "@/components/SideBar";
 import { StatusBar } from "@/components/StatusBar";
 import { SyncConflictModal } from "@/components/SyncConflictModal";
 import { TopBar } from "@/components/TopBar";
+import { supportsFileSystemAccess } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export default function UniversalIdePage() {
-  const { user, authLoading, bootstrap, openLocalFolder } = useIdeStore();
+  const { user, authLoading, bootstrap, openLocalFolder, openLocalFolderFromInput } = useIdeStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
+  const folderFallbackRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     void bootstrap();
   }, [bootstrap]);
+
+  const triggerOpenFolder = () => {
+    if (supportsFileSystemAccess()) {
+      void openLocalFolder().catch(() => {});
+    } else {
+      folderFallbackRef.current?.click();
+    }
+  };
 
   if (authLoading && !user) {
     return (
@@ -40,7 +50,22 @@ export default function UniversalIdePage() {
     <div className="h-screen w-screen flex flex-col bg-[#1f1f1f] overflow-hidden">
       <TopBar
         onOpenNewProject={() => setNewProjectOpen(true)}
-        onTriggerOpenFolder={() => void openLocalFolder().catch(() => {})}
+        onTriggerOpenFolder={triggerOpenFolder}
+      />
+
+      <input
+        ref={folderFallbackRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        onChange={(e) => {
+          const files = e.target.files;
+          if (files && files.length > 0) {
+            void openLocalFolderFromInput(files);
+          }
+          e.target.value = "";
+        }}
+        className="hidden"
       />
 
       <div className="flex-1 flex min-h-0 overflow-hidden">
