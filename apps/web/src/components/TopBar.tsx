@@ -10,6 +10,7 @@ import {
   Square,
   Trophy,
 } from "lucide-react";
+import { CourceLinkLogo } from "@/components/CourceLinkLogo";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtColor } from "@/lib/mockData";
 import { type SQLEngineChoice, useIdeStore } from "@/store/useIdeStore";
@@ -86,11 +87,16 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
         <button
           type="button"
           onClick={() => setActiveScreen("home")}
-          title="Back to Home"
-          className="w-[22px] h-[22px] rounded-[4px] bg-[#F2B441] flex items-center justify-end p-[2.5px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9EBF4]"
+          title="Back to CourceLink Home"
+          className="flex items-center gap-1.5 shrink-0 rounded-[6px] px-1 py-0.5 hover:bg-[#272D42] transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
         >
-          <span className="w-[7px] h-full rounded-[2px] bg-[#171B28]" />
+          <CourceLinkLogo size={22} />
+          <span className="text-[13px] font-semibold text-[#E9EBF4] hidden sm:inline">
+            CourceLink
+          </span>
         </button>
+
+        <span className="text-[#343B55] hidden sm:inline">/</span>
 
         <span className="font-mono text-[13px] font-semibold text-[#E9EBF4] truncate max-w-[160px]">
           {projectTitle}
