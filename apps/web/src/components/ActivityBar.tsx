@@ -1,7 +1,7 @@
 "use client";
 
 import React from "react";
-import { Bug, Database, Files, Search, Settings } from "lucide-react";
+import { Bug, Database, Files, FlaskConical, GitBranch, Search, Settings } from "lucide-react";
 import { type ActivityView, useIdeStore } from "@/store/useIdeStore";
 
 export function ActivityBar() {
@@ -9,16 +9,18 @@ export function ActivityBar() {
   const bpCount = activeFilePath ? (breakpoints[activeFilePath]?.length ?? 0) : 0;
 
   const items: { id: ActivityView; label: string; icon: React.ReactNode; badge?: number }[] = [
-    { id: "explorer", label: "Explorer", icon: <Files className="w-[20px] h-[20px] stroke-[1.6]" /> },
-    { id: "search", label: "Search", icon: <Search className="w-[20px] h-[20px] stroke-[1.6]" /> },
-    { id: "sql", label: "Database", icon: <Database className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "explorer", label: "Explorer (Ctrl+Shift+E)", icon: <Files className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "search", label: "Search (Ctrl+Shift+F)", icon: <Search className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "scm", label: "Source Control (Ctrl+Shift+G)", icon: <GitBranch className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "sql", label: "Database Explorer", icon: <Database className="w-[20px] h-[20px] stroke-[1.6]" /> },
     {
       id: "debug",
-      label: "Debug & Breakpoints",
+      label: "Run & Debug (Ctrl+Shift+D)",
       icon: <Bug className="w-[20px] h-[20px] stroke-[1.6]" />,
       badge: bpCount > 0 ? bpCount : undefined,
     },
-    { id: "settings", label: "Settings & Runtime Registry", icon: <Settings className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "testing", label: "Testing & Challenges", icon: <FlaskConical className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "settings", label: "Extensions & Runtimes (Ctrl+Shift+X)", icon: <Settings className="w-[20px] h-[20px] stroke-[1.6]" /> },
   ];
 
   return (
