@@ -573,6 +573,153 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 	return w.buf.Write(p)
 }
 
+type TerminalRequest struct {
+	UserID    string
+	ProjectID string
+	Shell     string // powershell | cmd
+	CwdRel    string
+	Command   string
+	Files     []models.ProjectFile
+}
+
+type TerminalResult struct {
+	Stdout     string `json:"stdout"`
+	Stderr     string `json:"stderr"`
+	ExitCode   int    `json:"exit_code"`
+	CwdRel     string `json:"cwd_rel"`
+	DurationMs int64  `json:"duration_ms"`
+}
+
+func safeDirSegment(raw string) string {
+	var b strings.Builder
+	for _, r := range raw {
+		if (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z') || (r >= '0' && r <= '9') || r == '-' || r == '_' {
+			b.WriteRune(r)
+		}
+	}
+	res := b.String()
+	if res == "" {
+		return "default"
+	}
+	return res
+}
+
+// RunTerminalCommand executes a VS Code-style interactive terminal command scoped inside the user's project workspace directory.
+func (m *Manager) RunTerminalCommand(ctx context.Context, req TerminalRequest) (TerminalResult, error) {
+	start := time.Now()
+	cmdText := strings.TrimSpace(req.Command)
+	if cmdText == "" {
+		return TerminalResult{CwdRel: req.CwdRel}, nil
+	}
+
+	rootDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "terminal_workspaces", safeDirSegment(req.UserID), safeDirSegment(req.ProjectID))
+	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+		return TerminalResult{}, err
+	}
+
+	// Stage current editor buffers cleanly inside terminal workspace root
+	for _, f := range req.Files {
+		clean, err := store.SanitizeRelPath(f.Path)
+		if err != nil {
+			continue
+		}
+		dest := filepath.Join(rootDir, filepath.FromSlash(clean))
+		if !strings.HasPrefix(filepath.Clean(dest), filepath.Clean(rootDir)) {
+			continue
+		}
+		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
+		_ = os.WriteFile(dest, []byte(f.Content), 0o644)
+	}
+
+	cleanCwd := ""
+	if strings.TrimSpace(req.CwdRel) != "" {
+		if c, err := store.SanitizeRelPath(req.CwdRel); err == nil {
+			cleanCwd = c
+		}
+	}
+	workCwd := rootDir
+	if cleanCwd != "" {
+		cand := filepath.Join(rootDir, filepath.FromSlash(cleanCwd))
+		if info, err := os.Stat(cand); err == nil && info.IsDir() {
+			workCwd = cand
+		} else {
+			cleanCwd = ""
+		}
+	}
+
+	// Handle pure directory navigation (cd / Set-Location / sl) while staying inside rootDir
+	lowerCmd := strings.ToLower(cmdText)
+	if strings.HasPrefix(lowerCmd, "cd ") || lowerCmd == "cd" || lowerCmd == "cd.." {
+		targetArg := strings.TrimSpace(cmdText[2:])
+		targetArg = strings.Trim(targetArg, `"'`)
+		if targetArg == "" || targetArg == "~" || targetArg == "/" || targetArg == `\` {
+			cleanCwd = ""
+		} else {
+			joined := filepath.Clean(filepath.Join(workCwd, filepath.FromSlash(targetArg)))
+			rootClean := filepath.Clean(rootDir)
+			if joined == rootClean || strings.HasPrefix(joined, rootClean+string(os.PathSeparator)) {
+				if info, err := os.Stat(joined); err == nil && info.IsDir() {
+					rel, _ := filepath.Rel(rootClean, joined)
+					if rel == "." {
+						cleanCwd = ""
+					} else {
+						cleanCwd = filepath.ToSlash(rel)
+					}
+				} else {
+					return TerminalResult{
+						Stderr:     fmt.Sprintf("cd: no such directory: %s\n", targetArg),
+						ExitCode:   1,
+						CwdRel:     cleanCwd,
+						DurationMs: time.Since(start).Milliseconds(),
+					}, nil
+				}
+			} else {
+				cleanCwd = ""
+			}
+		}
+		return TerminalResult{
+			CwdRel:     cleanCwd,
+			DurationMs: time.Since(start).Milliseconds(),
+		}, nil
+	}
+
+	execCtx, cancel := context.WithTimeout(ctx, m.cfg.ExecTimeout)
+	defer cancel()
+
+	var cmd *exec.Cmd
+	if strings.EqualFold(req.Shell, "cmd") && os.PathSeparator == '\\' {
+		cmd = exec.CommandContext(execCtx, "cmd", "/C", cmdText)
+	} else if os.PathSeparator == '\\' {
+		psBin := findFirstBinary("powershell", "pwsh")
+		if psBin == "" {
+			cmd = exec.CommandContext(execCtx, "cmd", "/C", cmdText)
+		} else {
+			cmd = exec.CommandContext(execCtx, psBin, "-NoProfile", "-NonInteractive", "-Command", cmdText)
+		}
+	} else {
+		cmd = exec.CommandContext(execCtx, "sh", "-c", cmdText)
+	}
+
+	cmd.Dir = workCwd
+	cmd.Env = sandboxedEnv(rootDir)
+	var outBuf, errBuf bytes.Buffer
+	cmd.Stdout = &limitedWriter{buf: &outBuf, max: m.cfg.ExecMaxOutputBytes}
+	cmd.Stderr = &limitedWriter{buf: &errBuf, max: m.cfg.ExecMaxOutputBytes}
+
+	runErr := cmd.Run()
+	exitCode := 0
+	if runErr != nil {
+		_, exitCode = classifyExecErr(execCtx, runErr)
+	}
+	return TerminalResult{
+		Stdout:     outBuf.String(),
+		Stderr:     errBuf.String(),
+		ExitCode:   exitCode,
+		CwdRel:     cleanCwd,
+		DurationMs: time.Since(start).Milliseconds(),
+	}, nil
+}
+
 func jsonMarshalTrace(steps interface{}) (string, error) {
 	b, err := json.Marshal(map[string]interface{}{"steps": steps})
 	if err != nil {
