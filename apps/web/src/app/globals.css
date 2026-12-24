@@ -19,12 +19,12 @@ body {
   background-color: #0a0c10;
   color: #f0f2f5;
   font-size: 14px;
-  font-family: var(--font-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, sans-serif;
+  font-family: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   overflow: hidden;
 }
 
-code, pre, .font-mono {
-  font-family: var(--font-mono), "JetBrains Mono", Consolas, monospace;
+code, pre, kbd, samp, .font-mono {
+  font-family: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace !important;
   font-variant-ligatures: none;
   font-feature-settings: "liga" 0, "calt" 0;
 }
