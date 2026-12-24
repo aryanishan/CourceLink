@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"courcelink/api/internal/challenges"
 	"courcelink/api/internal/config"
 	"courcelink/api/internal/models"
 
@@ -510,6 +511,41 @@ func (s *Store) DeleteProjectFile(projectID, relPath string) error {
 	return nil
 }
 
+func (s *Store) RenameProjectFile(projectID, oldPath, newPath, detectedLang string) (models.ProjectFile, error) {
+	cleanOld, err := SanitizeRelPath(oldPath)
+	if err != nil {
+		return models.ProjectFile{}, err
+	}
+	cleanNew, err := SanitizeRelPath(newPath)
+	if err != nil {
+		return models.ProjectFile{}, err
+	}
+	existing, err := s.GetProjectFile(projectID, cleanOld)
+	if err != nil {
+		return models.ProjectFile{}, err
+	}
+	now := time.Now().UTC()
+	_, err = s.db.Exec(
+		s.q(`UPDATE project_files SET path = ?, detected_language = ?, updated_at = ? WHERE id = ?`),
+		cleanNew, detectedLang, now, existing.ID,
+	)
+	if err != nil {
+		return models.ProjectFile{}, err
+	}
+	existing.Path = cleanNew
+	existing.DetectedLanguage = detectedLang
+	existing.UpdatedAt = now
+	return existing, nil
+}
+
+func (s *Store) UpdateUserName(userID, name string) (models.User, error) {
+	_, err := s.db.Exec(s.q(`UPDATE users SET name = ? WHERE id = ?`), strings.TrimSpace(name), userID)
+	if err != nil {
+		return models.User{}, err
+	}
+	return s.GetUserByID(userID)
+}
+
 // --- Execution Jobs ---
 
 func (s *Store) SaveExecutionJob(job models.ExecutionJob) error {
@@ -670,6 +706,199 @@ func (s *Store) GetMetricsSummary() (map[string]interface{}, error) {
 		"challenge_attempts": attemptsCount,
 		"control_db_driver":  s.driver,
 	}, nil
+}
+
+func (s *Store) GetUserProfileStats(userID string) (models.ProfileStats, error) {
+	stats := models.ProfileStats{
+		TotalChallenges: len(challenges.Challenges),
+		Heatmap:         []models.HeatmapDay{},
+		Languages:       []models.LanguageUsageStat{},
+		TopicProgress:   []models.TopicProgress{},
+		RecentActivity:  []models.RecentActivityItem{},
+	}
+
+	_ = s.db.QueryRow(s.q(`SELECT COUNT(*) FROM projects WHERE owner_id = ?`), userID).Scan(&stats.ProjectsCount)
+	_ = s.db.QueryRow(s.q(`SELECT COUNT(*) FROM execution_jobs WHERE user_id = ?`), userID).Scan(&stats.CodeRuns)
+	_ = s.db.QueryRow(
+		s.q(`SELECT COUNT(*) FROM sql_queries q JOIN sql_sessions ss ON q.session_id = ss.id WHERE ss.user_id = ?`),
+		userID,
+	).Scan(&stats.SQLQueries)
+	stats.TotalRuns = stats.CodeRuns + stats.SQLQueries
+
+	summary, _ := s.GetUserChallengeSummary(userID)
+	solvedSet := make(map[string]bool)
+	for cid, att := range summary {
+		if att.Status == "passed" {
+			solvedSet[cid] = true
+		}
+	}
+	stats.ChallengesSolved = len(solvedSet)
+
+	// Topic progress from catalog
+	topicOrder := []string{}
+	topicTotals := map[string]int{}
+	topicSolved := map[string]int{}
+	for _, ch := range challenges.Challenges {
+		t := ch.Challenge.Topic
+		if topicTotals[t] == 0 {
+			topicOrder = append(topicOrder, t)
+		}
+		topicTotals[t]++
+		if solvedSet[ch.Challenge.ID] {
+			topicSolved[t]++
+		}
+	}
+	for _, t := range topicOrder {
+		stats.TopicProgress = append(stats.TopicProgress, models.TopicProgress{
+			Topic:  t,
+			Solved: topicSolved[t],
+			Total:  topicTotals[t],
+		})
+	}
+
+	// Language breakdown from execution_jobs + sql_queries
+	langMap := map[string]int{}
+	jobRows, err := s.db.Query(s.q(`SELECT target_path, created_at FROM execution_jobs WHERE user_id = ?`), userID)
+	dayCounts := map[string]int{}
+	if err == nil {
+		for jobRows.Next() {
+			var tp string
+			var createdAt time.Time
+			if err := jobRows.Scan(&tp, &createdAt); err == nil {
+				ext := strings.ToLower(filepath.Ext(tp))
+				if ext == "" {
+					ext = ".txt"
+				}
+				langMap[ext]++
+				dayCounts[createdAt.UTC().Format("2006-01-02")]++
+			}
+		}
+		jobRows.Close()
+	}
+	if stats.SQLQueries > 0 {
+		langMap[".sql"] += stats.SQLQueries
+	}
+
+	qRows, err := s.db.Query(
+		s.q(`SELECT q.created_at FROM sql_queries q JOIN sql_sessions ss ON q.session_id = ss.id WHERE ss.user_id = ?`),
+		userID,
+	)
+	if err == nil {
+		for qRows.Next() {
+			var createdAt time.Time
+			if err := qRows.Scan(&createdAt); err == nil {
+				dayCounts[createdAt.UTC().Format("2006-01-02")]++
+			}
+		}
+		qRows.Close()
+	}
+
+	extMeta := map[string][2]string{
+		".py":   {"python", "Python"},
+		".cpp":  {"cpp", "C++"},
+		".cc":   {"cpp", "C++"},
+		".sql":  {"sql", "SQL"},
+		".java": {"java", "Java"},
+		".js":   {"javascript", "JavaScript"},
+		".ts":   {"typescript", "TypeScript"},
+		".c":    {"c", "C"},
+		".go":   {"go", "Go"},
+	}
+	for ext, cnt := range langMap {
+		meta, ok := extMeta[ext]
+		if !ok {
+			meta = [2]string{strings.TrimPrefix(ext, "."), strings.ToUpper(strings.TrimPrefix(ext, "."))}
+		}
+		stats.Languages = append(stats.Languages, models.LanguageUsageStat{
+			LanguageID: meta[0],
+			Label:      meta[1],
+			Ext:        ext,
+			Runs:       cnt,
+		})
+	}
+
+	// Build 364-day heatmap & streak
+	today := time.Now().UTC().Truncate(24 * time.Hour)
+	for i := 363; i >= 0; i-- {
+		d := today.AddDate(0, 0, -i).Format("2006-01-02")
+		cnt := dayCounts[d]
+		if cnt > 0 {
+			stats.ActiveDays++
+		}
+		stats.Heatmap = append(stats.Heatmap, models.HeatmapDay{Date: d, Count: cnt})
+	}
+	for i := 0; i < 364; i++ {
+		d := today.AddDate(0, 0, -i).Format("2006-01-02")
+		if dayCounts[d] > 0 {
+			stats.DayStreak++
+		} else if i > 0 {
+			break
+		}
+	}
+
+	// Recent activity (execution jobs + challenge attempts)
+	actRows, err := s.db.Query(
+		s.q(`SELECT id, target_path, status, duration_ms, created_at FROM execution_jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT 8`),
+		userID,
+	)
+	if err == nil {
+		for actRows.Next() {
+			var id, tp, stStr string
+			var dur int64
+			var createdAt time.Time
+			if err := actRows.Scan(&id, &tp, &stStr, &dur, &createdAt); err == nil {
+				ext := strings.ToLower(filepath.Ext(tp))
+				if ext == "" {
+					ext = ".txt"
+				}
+				outcome := fmt.Sprintf("Finished, %.2fs", float64(dur)/1000.0)
+				if stStr != "completed" {
+					outcome = stStr
+				}
+				stats.RecentActivity = append(stats.RecentActivity, models.RecentActivityItem{
+					ID:        id,
+					Ext:       ext,
+					Title:     fmt.Sprintf("Ran %s", tp),
+					Outcome:   outcome,
+					Ok:        stStr == "completed",
+					CreatedAt: createdAt,
+				})
+			}
+		}
+		actRows.Close()
+	}
+
+	attRows, err := s.db.Query(
+		s.q(`SELECT id, challenge_id, status, created_at FROM challenge_attempts WHERE user_id = ? ORDER BY created_at DESC LIMIT 6`),
+		userID,
+	)
+	if err == nil {
+		for attRows.Next() {
+			var id, cid, stStr string
+			var createdAt time.Time
+			if err := attRows.Scan(&id, &cid, &stStr, &createdAt); err == nil {
+				title := cid
+				if def, ok := challenges.FindChallenge(cid); ok {
+					title = def.Challenge.Title
+				}
+				outcome := "Accepted"
+				if stStr != "passed" {
+					outcome = "Wrong answer"
+				}
+				stats.RecentActivity = append(stats.RecentActivity, models.RecentActivityItem{
+					ID:        id,
+					Ext:       ".sql",
+					Title:     fmt.Sprintf("Attempted \"%s\"", title),
+					Outcome:   outcome,
+					Ok:        stStr == "passed",
+					CreatedAt: createdAt,
+				})
+			}
+		}
+		attRows.Close()
+	}
+
+	return stats, nil
 }
 
 func truncate(s string, max int) string {
