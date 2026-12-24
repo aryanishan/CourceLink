@@ -99,8 +99,16 @@ type SQLQueryResult struct {
 	AffectedRows int64           `json:"affected_rows"`
 	DurationMs   int64           `json:"duration_ms"`
 	Messages     []string        `json:"messages"`
+	ResultSets   []SQLResultSet  `json:"result_sets,omitempty"`
 	Error        string          `json:"error,omitempty"`
 	Truncated    bool            `json:"truncated"`
+}
+
+type SQLResultSet struct {
+	Columns     []string        `json:"columns"`
+	ColumnTypes []string        `json:"column_types"`
+	Rows        [][]interface{} `json:"rows"`
+	RowCount    int             `json:"row_count"`
 }
 
 type SQLTableColumn struct {
