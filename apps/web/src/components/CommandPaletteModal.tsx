@@ -51,7 +51,7 @@ export function CommandPaletteModal() {
       subtitle: `Open in Editor`,
       icon: (
         <span
-          className="px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold text-[#171B28]"
+          className="px-1.5 py-0.5 rounded-[4px] font-mono text-[10px] font-semibold text-[#0a0c10]"
           style={{ backgroundColor: getExtColor(f.path) }}
         >
           {getExtLabel(f.path)}
@@ -117,14 +117,14 @@ export function CommandPaletteModal() {
         id: "cmd:sidebar",
         title: `> ${sidebarOpen ? "Hide" : "Show"} Explorer`,
         subtitle: "Ctrl+B",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#9BA3C0]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#8b949e]" />,
         action: () => setSidebarOpen(!sidebarOpen),
       },
       {
         id: "cmd:panel",
         title: `> ${bottomCollapsed ? "Show" : "Hide"} Output Panel`,
         subtitle: "Ctrl+J",
-        icon: <Terminal className="w-3.5 h-3.5 text-[#9BA3C0]" />,
+        icon: <Terminal className="w-3.5 h-3.5 text-[#8b949e]" />,
         action: () => setBottomCollapsed(!bottomCollapsed),
       },
     ];
@@ -158,16 +158,16 @@ export function CommandPaletteModal() {
     >
       <div
         onClick={(e) => e.stopPropagation()}
-        className="w-[540px] max-w-[92vw] bg-[#1F2435] border border-[#343B55] rounded-[10px] overflow-hidden"
+        className="w-[540px] max-w-[92vw] bg-[#11141a] border border-[#232834] rounded-[10px] overflow-hidden"
       >
-        <div className="p-2.5 border-b border-[#343B55]">
+        <div className="p-2.5 border-b border-[#232834]">
           <input
             type="text"
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             placeholder="Search projects, files, or type > command..."
-            className="w-full px-3 py-1.5 rounded-[6px] bg-[#171B28] border border-[#F2B441] text-[13px] text-[#E9EBF4] placeholder-[#9BA3C0] focus:outline-none"
+            className="w-full px-3 py-1.5 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] text-[13px] text-[#f0f2f5] placeholder-[#8b949e] focus:outline-none"
           />
         </div>
         <div className="max-h-72 overflow-y-auto p-1.5 space-y-0.5">
@@ -180,13 +180,13 @@ export function CommandPaletteModal() {
                 setQuery("");
                 item.action();
               }}
-              className="w-full px-3 py-2 rounded-[6px] flex items-center justify-between gap-3 text-left hover:bg-[#272D42] text-[#E9EBF4] transition"
+              className="w-full px-3 py-2 rounded-[6px] flex items-center justify-between gap-3 text-left hover:bg-[#181c24] text-[#f0f2f5] transition"
             >
               <div className="flex items-center gap-2.5 min-w-0">
                 {item.icon}
                 <span className="font-mono text-[12px] truncate">{item.title}</span>
               </div>
-              <span className="text-[11px] text-[#9BA3C0] shrink-0">{item.subtitle}</span>
+              <span className="text-[11px] text-[#8b949e] shrink-0">{item.subtitle}</span>
             </button>
           ))}
         </div>
