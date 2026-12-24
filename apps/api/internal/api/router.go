@@ -29,6 +29,7 @@ type Server struct {
 }
 
 func NewServer(cfg config.Config, st *store.Store, authSvc *auth.Service, execMgr *execution.Manager, sqlMgr *sqlengine.Manager) *Server {
+	st.CleanupMissingStarterFiles()
 	return &Server{
 		cfg:     cfg,
 		store:   st,
@@ -77,12 +78,13 @@ func (s *Server) Handler() http.Handler {
 	prot.HandleFunc("DELETE /v1/projects/{id}/files/{path...}", s.handleDeleteFile)
 	prot.HandleFunc("POST /v1/files/import", s.handleImportFiles)
 
-	// Code Execution
+	// Code Execution & Integrated Terminal
 	prot.HandleFunc("POST /v1/executions", s.handleCreateExecution)
 	prot.HandleFunc("GET /v1/executions", s.handleListExecutions)
 	prot.HandleFunc("GET /v1/executions/{id}", s.handleGetExecution)
 	prot.HandleFunc("POST /v1/executions/{id}/cancel", s.handleCancelExecution)
 	prot.HandleFunc("GET /v1/executions/{id}/stream", s.handleStreamExecution)
+	prot.HandleFunc("POST /v1/terminal/exec", s.handleTerminalExec)
 
 	// SQL Sessions & Queries
 	prot.HandleFunc("POST /v1/sql/sessions", s.handleCreateSQLSession)
@@ -725,6 +727,51 @@ func (s *Server) handleCancelExecution(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]interface{}{"job": job})
 }
 
+func (s *Server) handleTerminalExec(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	var body struct {
+		ProjectID   string `json:"project_id"`
+		Shell       string `json:"shell"`
+		CwdRel      string `json:"cwd_rel"`
+		Command     string `json:"command"`
+		InlineFiles []struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid terminal request")
+		return
+	}
+	if body.ProjectID == "" {
+		body.ProjectID = "default"
+	}
+	var files []models.ProjectFile
+	for _, inf := range body.InlineFiles {
+		files = append(files, models.ProjectFile{Path: inf.Path, Content: inf.Content})
+	}
+	if len(files) == 0 && body.ProjectID != "default" && body.ProjectID != "local" {
+		if p, err := s.store.GetProject(body.ProjectID, claims.UserID); err == nil {
+			if stored, listErr := s.store.ListProjectFiles(p.ID, true); listErr == nil {
+				files = stored
+			}
+		}
+	}
+	res, err := s.execMgr.RunTerminalCommand(r.Context(), execution.TerminalRequest{
+		UserID:    claims.UserID,
+		ProjectID: body.ProjectID,
+		Shell:     body.Shell,
+		CwdRel:    body.CwdRel,
+		Command:   body.Command,
+		Files:     files,
+	})
+	if err != nil {
+		writeErr(w, http.StatusBadRequest, err.Error())
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]interface{}{"result": res})
+}
+
 func (s *Server) handleStreamExecution(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.CurrentUser(r)
 	hist, ch, unsub, err := s.execMgr.Subscribe(r.PathValue("id"), claims.UserID)
@@ -1027,17 +1074,14 @@ func (s *Server) seedStarterWorkspace(userID string) error {
 	p := models.Project{
 		ID:              uuid.NewString(),
 		OwnerID:         userID,
-		Name:            "Polyglot + SQL Starter",
-		Description:     "Multi-language starter workspace: Python, C++, Java, JavaScript, HTML & SQL.",
+		Name:            "Workspace",
+		Description:     "Empty workspace ready for your files.",
 		WorkspaceType:   "cloud",
 		DefaultLanguage: "python",
 		CreatedAt:       now,
 		UpdatedAt:       now,
 	}
-	if err := s.store.CreateProject(p); err != nil {
-		return err
-	}
-	return s.applyProjectTemplate(p.ID, "polyglot")
+	return s.store.CreateProject(p)
 }
 
 func (s *Server) applyProjectTemplate(projectID, template string) error {
@@ -1064,17 +1108,14 @@ func (s *Server) applyProjectTemplate(projectID, template string) error {
 		}
 	case "sql":
 		files = []seedFile{
-			{"queries.sql", "-- Switch to SQL Lab or run directly against PostgreSQL (PGlite) / SQLite / DuckDB\nSELECT d.dept_name, COUNT(e.emp_id) AS headcount, ROUND(AVG(e.salary), 2) AS avg_salary\nFROM departments d\nLEFT JOIN employees e ON d.dept_id = e.dept_id\nGROUP BY d.dept_id, d.dept_name\nORDER BY avg_salary DESC;\n"},
+			{"queries.sql", "-- Query against PostgreSQL (PGlite) / SQLite / DuckDB\nSELECT 1 AS ok;\n"},
 		}
-	default: // polyglot
+	case "polyglot":
 		files = []seedFile{
-			{"main.py", "def greet(platform: str) -> str:\n    return f\"Welcome to {platform} — automatic Python runtime!\"\n\nif __name__ == \"__main__\":\n    print(greet(\"Universal IDE + SQL Lab\"))\n    squares = [x * x for x in range(1, 6)]\n    print(\"Squares:\", squares)\n"},
-			{"main.cpp", "#include <iostream>\n#include <string>\n\nint main() {\n    std::string mode = \"C++20 Managed Runtime\";\n    std::cout << \"Running on: \" << mode << std::endl;\n    return 0;\n}\n"},
-			{"Main.java", "public class Main {\n    public static void main(String[] args) {\n        System.out.println(\"Hello from JDK Managed Runtime!\");\n    }\n}\n"},
-			{"app.js", "// Runs fast in an isolated Browser Web Worker!\nconst langs = ['Python', 'C++', 'Java', 'JS/TS', 'Go', 'PostgreSQL', 'DuckDB'];\nconsole.log('Universal IDE Stack:', langs.join(', '));\n"},
-			{"index.html", "<!DOCTYPE html>\n<html>\n<body style=\"font-family:sans-serif;background:#0b1120;color:#e2e8f0;padding:24px;\">\n  <h2>Live HTML Preview</h2>\n  <p>Edit <code>index.html</code> and press Run to preview in real time.</p>\n</body>\n</html>\n"},
-			{"practice.sql", "-- Open SQL Lab to explore PostgreSQL (PGlite), SQLite, and DuckDB!\nSELECT full_name, role, salary\nFROM employees\nORDER BY salary DESC\nLIMIT 5;\n"},
+			{"main.py", "print(\"Hello from CourceLink!\")\n"},
 		}
+	default: // blank workspace (no dummy files)
+		files = []seedFile{}
 	}
 
 	names := make([]string, 0, len(files))
