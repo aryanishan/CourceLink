@@ -1,7 +1,19 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { Bug, Cloud, Download, Play, RefreshCw, Search, Trash2, X } from "lucide-react";
+import {
+  Bug,
+  Cloud,
+  Download,
+  FlaskConical,
+  GitBranch,
+  Play,
+  RefreshCw,
+  Replace,
+  Search,
+  Trash2,
+  X,
+} from "lucide-react";
 import { DatabaseExplorer } from "@/components/DatabaseExplorer";
 import { FileExplorer } from "@/components/FileExplorer";
 import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
@@ -26,9 +38,16 @@ export function SideBar() {
     toggleBreakpoint,
     debugActiveFile,
     isRunningCode,
+    searchReplaceOpen,
+    setSearchReplaceOpen,
+    replaceInFiles,
+    challenges,
+    selectChallenge,
+    setShowChallengePanel,
   } = useIdeStore();
 
   const [searchQuery, setSearchQuery] = useState("");
+  const [replaceQuery, setReplaceQuery] = useState("");
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -60,8 +79,16 @@ export function SideBar() {
           <>
             <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#232834]">
               <span className="text-[13px] font-semibold text-[#f0f2f5]">Search</span>
+              <button
+                type="button"
+                onClick={() => setSearchReplaceOpen(!searchReplaceOpen)}
+                title="Toggle Replace in Files"
+                className={`p-1 rounded hover:bg-[#181c24] ${searchReplaceOpen ? "text-[#F2B441]" : "text-[#8b949e]"}`}
+              >
+                <Replace className="w-3.5 h-3.5" />
+              </button>
             </div>
-            <div className="p-2.5 border-b border-[#232834]">
+            <div className="p-2.5 border-b border-[#232834] space-y-2">
               <div className="flex items-center gap-2 px-2.5 py-1.5 rounded-[6px] bg-[#0a0c10] border border-[#232834] focus-within:border-[#F2B441]">
                 <Search className="w-3.5 h-3.5 text-[#8b949e] shrink-0" />
                 <input
@@ -73,6 +100,25 @@ export function SideBar() {
                   className="w-full bg-transparent text-[12px] text-[#f0f2f5] placeholder-[#8b949e]/60 focus:outline-none"
                 />
               </div>
+              {searchReplaceOpen && (
+                <div className="flex items-center gap-1.5">
+                  <input
+                    type="text"
+                    value={replaceQuery}
+                    onChange={(e) => setReplaceQuery(e.target.value)}
+                    placeholder="Replace with..."
+                    className="flex-1 px-2.5 py-1.5 rounded-[6px] bg-[#0a0c10] border border-[#232834] focus:border-[#F2B441] text-[12px] text-[#f0f2f5] placeholder-[#8b949e]/60 focus:outline-none"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => replaceInFiles(searchQuery, replaceQuery)}
+                    disabled={!searchQuery}
+                    className="px-2 py-1.5 rounded-[6px] bg-[#F2B441] disabled:opacity-45 text-[#0a0c10] text-[11px] font-semibold"
+                  >
+                    All
+                  </button>
+                </div>
+              )}
             </div>
             <div className="flex-1 overflow-y-auto p-2 space-y-1">
               {searchQuery.trim() && searchMatches.length === 0 ? (
@@ -96,6 +142,92 @@ export function SideBar() {
                   </button>
                 ))
               )}
+            </div>
+          </>
+        )}
+
+        {activityView === "scm" && (
+          <>
+            <div className="h-[40px] px-3.5 flex items-center border-b border-[#232834]">
+              <span className="text-[13px] font-semibold text-[#f0f2f5] flex items-center gap-2">
+                <GitBranch className="w-4 h-4 text-[#F2B441]" />
+                Source Control
+              </span>
+            </div>
+            <div className="p-3 border-b border-[#232834] space-y-2">
+              {workspaceMode === "cloud" && activeProject ? (
+                <button
+                  type="button"
+                  onClick={() => void syncWithCloud(false)}
+                  className="w-full py-1.5 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Commit &amp; Sync Cloud
+                </button>
+              ) : (
+                <div className="text-[11px] text-[#8b949e]">Local folder mode active</div>
+              )}
+            </div>
+            <div className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#8b949e]">
+              Modified Files ({files.filter((f) => f.dirty).length})
+            </div>
+            <div className="flex-1 overflow-y-auto px-2 space-y-1">
+              {files.filter((f) => f.dirty).length === 0 ? (
+                <div className="px-2 py-2 text-[12px] text-[#8b949e]">
+                  Working tree clean. No pending changes.
+                </div>
+              ) : (
+                files
+                  .filter((f) => f.dirty)
+                  .map((f) => (
+                    <button
+                      key={f.path}
+                      type="button"
+                      onClick={() => selectFile(f.path)}
+                      className="w-full px-2.5 py-1.5 rounded-[6px] hover:bg-[#181c24] text-left flex items-center justify-between text-[12px] font-mono text-[#f0f2f5]"
+                    >
+                      <span className="truncate">{f.path}</span>
+                      <span className="text-[#F2B441] font-bold">M</span>
+                    </button>
+                  ))
+              )}
+            </div>
+          </>
+        )}
+
+        {activityView === "testing" && (
+          <>
+            <div className="h-[40px] px-3.5 flex items-center justify-between border-b border-[#232834]">
+              <span className="text-[13px] font-semibold text-[#f0f2f5] flex items-center gap-2">
+                <FlaskConical className="w-4 h-4 text-[#72D690]" />
+                Testing &amp; Practice
+              </span>
+            </div>
+            <div className="p-3 border-b border-[#232834]">
+              <button
+                type="button"
+                onClick={() => setShowChallengePanel(true)}
+                className="w-full py-1.5 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold"
+              >
+                Open Challenge Browser ({challenges.length})
+              </button>
+            </div>
+            <div className="flex-1 overflow-y-auto p-2 space-y-1">
+              {challenges.map((ch) => (
+                <button
+                  key={ch.id}
+                  type="button"
+                  onClick={() => void selectChallenge(ch)}
+                  className="w-full px-2.5 py-2 rounded-[6px] bg-[#0a0c10] hover:bg-[#181c24] border border-[#232834] text-left space-y-0.5"
+                >
+                  <div className="flex items-center justify-between text-[12px] font-medium text-[#f0f2f5]">
+                    <span className="truncate">{ch.title}</span>
+                    {ch.solved_by_user && <span className="text-[10px] text-[#72D690]">PASS</span>}
+                  </div>
+                  <div className="text-[10px] text-[#8b949e]">
+                    {ch.difficulty} • {ch.topic}
+                  </div>
+                </button>
+              ))}
             </div>
           </>
         )}
