@@ -2,25 +2,17 @@
 
 import React from "react";
 import {
+  Bug,
   CheckCircle2,
-  Code2,
-  Cpu,
-  Database,
-  Download,
-  FolderPlus,
   Loader2,
-  LogOut,
-  PanelBottom,
-  PanelLeft,
+  Menu,
   Play,
-  RefreshCw,
-  Search,
   Square,
   Trophy,
 } from "lucide-react";
 import { detectLanguageClient } from "@/lib/languageRegistry";
-import { exportWorkspaceAsZip } from "@/lib/workspaceProvider";
-import { useIdeStore } from "@/store/useIdeStore";
+import { getExtColor } from "@/lib/mockData";
+import { type SQLEngineChoice, useIdeStore } from "@/store/useIdeStore";
 
 interface TopBarProps {
   onOpenNewProject: () => void;
@@ -29,28 +21,24 @@ interface TopBarProps {
 export function TopBar({ onOpenNewProject }: TopBarProps) {
   const {
     user,
-    logout,
     activeMode,
-    setActiveMode,
+    setActiveScreen,
     sidebarOpen,
     setSidebarOpen,
-    bottomCollapsed,
-    setBottomCollapsed,
-    setCommandPaletteOpen,
-    projects,
     activeProject,
-    loadProject,
     workspaceMode,
     localFolderName,
     files,
     activeFilePath,
     saveStatus,
-    saveFile,
-    syncWithCloud,
+    syncConflicts,
     isRunningCode,
+    isDebugging,
     runActiveFile,
+    debugActiveFile,
     stopExecution,
     sqlEngine,
+    setSqlEngine,
     isRunningSql,
     runSqlQuery,
     activeChallenge,
@@ -59,12 +47,6 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     challenges,
   } = useIdeStore();
 
-  const solvedCount = challenges.filter((c) => c.solved_by_user).length;
-  const workspaceTitle =
-    workspaceMode === "local" && localFolderName
-      ? localFolderName
-      : activeProject?.name || "Workspace";
-
   const detected = activeFilePath
     ? detectLanguageClient(
         activeFilePath,
@@ -72,171 +54,120 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
       )
     : null;
 
-  return (
-    <header className="h-[46px] bg-[#0d1117] border-b border-[#1e2532] px-3 flex items-center justify-between gap-3 select-none shrink-0">
-      {/* Left: Brand + Workspace Picker + Code/SQL Mode */}
-      <div className="flex items-center gap-2.5 min-w-0">
-        <div className="flex items-center gap-2 shrink-0 pr-1">
-          <div className="w-7 h-7 rounded-lg bg-[#f2c94c]/15 border border-[#f2c94c]/40 flex items-center justify-center">
-            <Code2 className="w-4 h-4 text-[#f2c94c]" />
-          </div>
-          <span className="text-[14px] font-semibold text-white tracking-tight hidden sm:inline">
-            Universal IDE
-          </span>
-        </div>
+  const isSqlContext = activeMode === "sql" || detected?.language.language_id === "sql";
+  const langColor = activeFilePath ? getExtColor(activeFilePath) : "#9BA3C0";
+  const projectTitle =
+    workspaceMode === "local" && localFolderName
+      ? localFolderName
+      : activeProject?.name || "student-grades";
+  const storageLabel = workspaceMode === "local" ? "Local" : "Cloud";
+  const solvedCount = challenges.filter((c) => c.solved_by_user).length;
 
-        <div className="hidden md:flex items-center gap-1.5 pl-2 border-l border-[#1e2532]">
-          {workspaceMode === "local" && localFolderName ? (
-            <span className="px-2.5 py-1 rounded-md bg-[#161c28] border border-[#2a3346] text-[12px] text-[#e2e8f0]">
-              {localFolderName}
-            </span>
-          ) : (
-            <select
-              value={activeProject?.id || ""}
-              onChange={(e) => void loadProject(e.target.value)}
-              aria-label="Active workspace project"
-              className="bg-[#141923] border border-[#232b3b] text-[#cbd5e1] text-[12px] rounded-md px-2 py-1 max-w-[165px] focus:outline-none focus:border-[#38bdf8]"
-            >
-              {projects.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.name}
-                </option>
-              ))}
-            </select>
-          )}
+  const initials = (user?.name || "YN")
+    .split(/\s+/)
+    .map((p) => p[0])
+    .join("")
+    .slice(0, 2)
+    .toUpperCase();
+
+  return (
+    <header className="h-[52px] bg-[#1F2435] border-b border-[#343B55] px-3.5 flex items-center justify-between gap-3 select-none shrink-0">
+      {/* Left: Brand/Home + Project Name + Storage + Save State */}
+      <div className="flex items-center gap-2.5 min-w-0">
+        <button
+          type="button"
+          onClick={() => setSidebarOpen(!sidebarOpen)}
+          className="md:hidden p-1.5 rounded-[6px] bg-[#272D42] border border-[#343B55] text-[#E9EBF4]"
+          title="Toggle Explorer Drawer"
+        >
+          <Menu className="w-4 h-4" />
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setActiveScreen("home")}
+          title="Back to Home"
+          className="w-[22px] h-[22px] rounded-[4px] bg-[#F2B441] flex items-center justify-end p-[2.5px] shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9EBF4]"
+        >
+          <span className="w-[7px] h-full rounded-[2px] bg-[#171B28]" />
+        </button>
+
+        <span className="font-mono text-[13px] font-semibold text-[#E9EBF4] truncate max-w-[160px]">
+          {projectTitle}
+        </span>
+
+        <span className="px-2 py-0.5 rounded-[999px] bg-[#272D42] border border-[#343B55] text-[11px] text-[#9BA3C0] shrink-0">
+          {storageLabel}
+        </span>
+
+        {syncConflicts.length > 0 ? (
           <button
             type="button"
             onClick={onOpenNewProject}
-            title="New Cloud Workspace"
-            className="p-1.5 rounded-md bg-[#141923] hover:bg-[#1e2636] border border-[#232b3b] text-[#94a3b8] hover:text-white"
+            className="text-[12px] text-[#FF7A8A] font-medium shrink-0"
           >
-            <FolderPlus className="w-3.5 h-3.5" />
+            • Conflict
           </button>
-        </div>
-
-        <div className="flex items-center bg-[#141923] border border-[#232b3b] rounded-lg p-0.5">
-          <button
-            type="button"
-            onClick={() => setActiveMode("code")}
-            className={`px-2.5 py-0.5 rounded-md text-[12px] font-medium transition ${
-              activeMode === "code"
-                ? "bg-[#1e293b] text-white"
-                : "text-[#64748b] hover:text-white"
+        ) : (
+          <span
+            className={`text-[12px] shrink-0 hidden sm:inline ${
+              saveStatus === "error"
+                ? "text-[#FF7A8A]"
+                : saveStatus === "unsaved"
+                ? "text-[#F2B441]"
+                : "text-[#72D690]"
             }`}
           >
-            Code
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveMode("sql")}
-            className={`px-2.5 py-0.5 rounded-md text-[12px] font-medium flex items-center gap-1 transition ${
-              activeMode === "sql"
-                ? "bg-[#1e293b] text-[#38bdf8]"
-                : "text-[#64748b] hover:text-white"
-            }`}
-          >
-            <Database className="w-3 h-3" />
-            SQL Lab
-          </button>
-        </div>
-      </div>
-
-      {/* Center: Quick Open Command Pill + Signature Auto-Runtime Capsule */}
-      <div className="hidden lg:flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => setCommandPaletteOpen(true)}
-          title="Quick Open & Commands (Ctrl+P)"
-          className="h-[28px] w-[220px] px-2.5 rounded-lg bg-[#141923] hover:bg-[#19202d] border border-[#232b3b] text-[12px] text-[#94a3b8] flex items-center justify-between transition"
-        >
-          <span className="flex items-center gap-1.5 truncate">
-            <Search className="w-3.5 h-3.5 text-[#64748b] shrink-0" />
-            <span className="truncate">{workspaceTitle}</span>
+            {saveStatus === "saving"
+              ? "• Saving..."
+              : saveStatus === "error"
+              ? "• Save failed"
+              : saveStatus === "unsaved"
+              ? "• Unsaved"
+              : "• Saved"}
           </span>
-          <kbd className="text-[10px] text-[#64748b] font-mono">Ctrl+P</kbd>
-        </button>
-
-        {activeMode === "code" && detected && (
-          <div
-            title={`Auto-resolved runtime: ${detected.language.runtime_id}`}
-            className="h-[28px] px-2.5 rounded-lg bg-[#111927] border border-[#1e2f48] text-[11px] flex items-center gap-1.5"
-          >
-            <Cpu className="w-3 h-3 text-[#38bdf8]" />
-            <span className="text-[#94a3b8]">Auto:</span>
-            <span className="text-[#e2e8f0] font-medium">{detected.language.display_name}</span>
-            <span className="text-[#475569]">•</span>
-            <span className="text-[#38bdf8] font-mono">
-              {detected.language.preferred_engine === "browser_worker"
-                ? "Browser Worker"
-                : detected.language.preferred_engine === "browser_preview"
-                ? "Sandbox Preview"
-                : detected.language.runnable
-                ? detected.language.runtime_version
-                : "Read/Edit"}
-            </span>
-          </div>
         )}
       </div>
 
-      {/* Right: Save, Gold Run CTA, Layout Toggles, Sync & Account */}
-      <div className="flex items-center gap-1.5 shrink-0">
-        {activeMode === "code" ? (
+      {/* Right: Detected Language OR SQL Engine Selector, Run, Debug, Stop, Avatar */}
+      <div className="flex items-center gap-2 shrink-0">
+        {isSqlContext ? (
           <>
-            <button
-              type="button"
-              onClick={() => void saveFile()}
-              title="Save active file (Ctrl+S)"
-              className="h-[30px] px-3 rounded-lg bg-[#161c28] hover:bg-[#1e2636] border border-[#2a3346] text-[#e2e8f0] text-[12px] font-medium flex items-center gap-1.5 transition"
+            <select
+              value={sqlEngine}
+              onChange={(e) => void setSqlEngine(e.target.value as SQLEngineChoice)}
+              aria-label="SQL Engine"
+              className="h-[32px] px-2.5 rounded-[6px] bg-[#272D42] border border-[#343B55] text-[12px] text-[#E9EBF4] focus:outline-none focus:border-[#F2B441]"
             >
-              {saveStatus === "saving" && <Loader2 className="w-3 h-3 animate-spin" />}
-              <span>{saveStatus === "unsaved" ? "Save*" : "Save"}</span>
-            </button>
+              <option value="pglite">PostgreSQL (PGlite)</option>
+              <option value="sqlite">SQLite (Isolated)</option>
+              <option value="duckdb">DuckDB (WASM)</option>
+            </select>
 
-            {isRunningCode ? (
-              <button
-                type="button"
-                onClick={() => void stopExecution()}
-                className="h-[30px] px-3.5 rounded-lg bg-[#ef4444] hover:bg-[#f87171] text-white text-[12px] font-semibold flex items-center gap-1.5 transition"
-              >
-                <Square className="w-3 h-3 fill-current" />
-                Stop
-              </button>
-            ) : (
-              <button
-                type="button"
-                disabled={!activeFilePath}
-                onClick={() => void runActiveFile()}
-                title="Run active file (Ctrl+Enter)"
-                className="h-[30px] px-3.5 rounded-lg bg-[#f2c94c] hover:bg-[#f6d66d] disabled:opacity-45 text-[#0b0e14] text-[12px] font-semibold flex items-center gap-1.5 transition shadow-sm"
-              >
-                <span>Run</span>
-                <Play className="w-3 h-3 fill-current" />
-              </button>
-            )}
-          </>
-        ) : (
-          <>
             <button
               type="button"
               onClick={() => setShowChallengePanel(true)}
-              className="h-[30px] px-2.5 rounded-lg bg-[#161c28] hover:bg-[#1e2636] border border-[#2a3346] text-[#e2e8f0] text-[12px] font-medium flex items-center gap-1.5 transition"
+              className="hidden sm:flex h-[32px] px-2.5 rounded-[6px] bg-[#272D42] hover:bg-[#313852] border border-[#343B55] text-[12px] text-[#E9EBF4] items-center gap-1.5"
             >
-              <Trophy className="w-3.5 h-3.5 text-[#f2c94c]" />
-              <span className="hidden sm:inline">Challenges</span> ({solvedCount}/{challenges.length})
+              <Trophy className="w-3.5 h-3.5 text-[#F2B441]" />
+              <span>
+                Practice ({solvedCount}/{challenges.length})
+              </span>
             </button>
 
             <button
               type="button"
               disabled={isRunningSql}
               onClick={() => void runSqlQuery()}
-              className="h-[30px] px-3.5 rounded-lg bg-[#f2c94c] hover:bg-[#f6d66d] disabled:opacity-45 text-[#0b0e14] text-[12px] font-semibold flex items-center gap-1.5 transition"
+              className="h-[32px] px-3.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] disabled:opacity-50 text-[#171B28] text-[12px] font-semibold flex items-center gap-1.5 transition"
             >
               {isRunningSql ? (
-                <Loader2 className="w-3 h-3 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Play className="w-3 h-3 fill-current" />
+                <Play className="w-3.5 h-3.5 fill-current" />
               )}
-              Run ({sqlEngine === "pglite" ? "PG" : sqlEngine === "duckdb" ? "DuckDB" : "SQLite"})
+              <span>Run</span>
+              <span className="font-mono text-[11px] opacity-80 hidden sm:inline">Ctrl Enter</span>
             </button>
 
             {activeChallenge && (
@@ -244,61 +175,79 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
                 type="button"
                 disabled={isRunningSql}
                 onClick={() => void submitChallengeAttempt()}
-                className="h-[30px] px-3 rounded-lg bg-[#238636] hover:bg-[#2ea043] disabled:opacity-45 text-white text-[12px] font-semibold flex items-center gap-1.5 transition"
+                className="h-[32px] px-3 rounded-[6px] bg-[#72D690] text-[#171B28] text-[12px] font-semibold flex items-center gap-1.5"
               >
                 <CheckCircle2 className="w-3.5 h-3.5" />
                 Check
               </button>
             )}
           </>
-        )}
+        ) : (
+          <>
+            {detected && (
+              <span
+                className="hidden md:inline-flex items-center px-3 h-[30px] rounded-[6px] bg-[#171B28] border text-[12px] font-medium"
+                style={{ borderColor: langColor, color: langColor }}
+              >
+                {detected.source === "fallback"
+                  ? "Plain text (read/edit)"
+                  : `${detected.language.display_name} (auto-detected)`}
+              </span>
+            )}
 
-        <div className="hidden sm:flex items-center gap-1 pl-1.5 ml-0.5 border-l border-[#1e2532]">
-          <button
-            type="button"
-            onClick={() => setSidebarOpen(!sidebarOpen)}
-            title="Toggle Side Bar (Ctrl+B)"
-            className={`p-1.5 rounded-md hover:bg-[#161c28] ${
-              sidebarOpen ? "text-[#e2e8f0]" : "text-[#64748b]"
-            }`}
-          >
-            <PanelLeft className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => setBottomCollapsed(!bottomCollapsed)}
-            title="Toggle Output Panel (Ctrl+J)"
-            className={`p-1.5 rounded-md hover:bg-[#161c28] ${
-              !bottomCollapsed ? "text-[#e2e8f0]" : "text-[#64748b]"
-            }`}
-          >
-            <PanelBottom className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void syncWithCloud(false)}
-            title="Sync Workspace"
-            className="p-1.5 rounded-md hover:bg-[#161c28] text-[#94a3b8] hover:text-white"
-          >
-            <RefreshCw className="w-3.5 h-3.5" />
-          </button>
-          <button
-            type="button"
-            onClick={() => void exportWorkspaceAsZip(workspaceTitle, files)}
-            title="Export ZIP"
-            className="p-1.5 rounded-md hover:bg-[#161c28] text-[#94a3b8] hover:text-white"
-          >
-            <Download className="w-3.5 h-3.5" />
-          </button>
-        </div>
+            <button
+              type="button"
+              disabled={!activeFilePath || isRunningCode}
+              onClick={() => void runActiveFile()}
+              className="h-[32px] px-3.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] disabled:opacity-45 text-[#171B28] text-[12px] font-semibold flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#E9EBF4]"
+            >
+              {isRunningCode && !isDebugging ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Play className="w-3.5 h-3.5 fill-current" />
+              )}
+              <span>Run</span>
+              <span className="font-mono text-[11px] opacity-80 hidden sm:inline">Ctrl Enter</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!activeFilePath || isRunningCode}
+              onClick={() => void debugActiveFile()}
+              title="Debug active file with breakpoints & variable trace"
+              className="h-[32px] px-3 rounded-[6px] bg-[#272D42] hover:bg-[#313852] disabled:opacity-45 border border-[#343B55] text-[#E9EBF4] text-[12px] font-medium flex items-center gap-1.5 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
+            >
+              {isDebugging ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin text-[#F2B441]" />
+              ) : (
+                <Bug className="w-3.5 h-3.5 text-[#F2B441]" />
+              )}
+              <span className="hidden sm:inline">Debug</span>
+            </button>
+
+            <button
+              type="button"
+              disabled={!isRunningCode}
+              onClick={() => void stopExecution()}
+              className={`h-[32px] px-3 rounded-[6px] border text-[12px] font-medium flex items-center gap-1.5 transition ${
+                isRunningCode
+                  ? "bg-[#272D42] border-[#FF7A8A] text-[#FF7A8A] hover:bg-[#343B55]"
+                  : "bg-[#272D42]/60 border-[#343B55] text-[#9BA3C0]/60 cursor-not-allowed"
+              }`}
+            >
+              <Square className="w-3 h-3 fill-current" />
+              <span>Stop</span>
+            </button>
+          </>
+        )}
 
         <button
           type="button"
-          onClick={() => void logout()}
-          title={`Signed in as ${user?.name} — Sign out`}
-          className="p-1.5 rounded-md hover:bg-[#161c28] text-[#64748b] hover:text-[#f87171]"
+          onClick={() => setActiveScreen("profile")}
+          title={user ? `${user.name} — Open Profile` : "Profile"}
+          className="w-[30px] h-[30px] rounded-full bg-[#B79CFF] text-[#171B28] text-[11px] font-semibold flex items-center justify-center shrink-0 ml-1 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441]"
         >
-          <LogOut className="w-3.5 h-3.5" />
+          {initials}
         </button>
       </div>
     </header>
