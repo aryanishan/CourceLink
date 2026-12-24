@@ -10,7 +10,7 @@ interface NewProjectModalProps {
 }
 
 const TEMPLATES = [
-  { id: "polyglot", name: "Polyglot Starter", desc: "Python, C++, Java, JS, HTML & SQL" },
+  { id: "blank", name: "Blank Workspace", desc: "Clean empty workspace — add only the files you want" },
   { id: "python", name: "Python Project", desc: "Clean main.py workspace" },
   { id: "cpp", name: "C++20 Project", desc: "Managed g++ C++20 starter" },
   { id: "web", name: "Web (HTML/CSS/JS)", desc: "Live sandboxed browser preview" },
@@ -21,7 +21,7 @@ export function NewProjectModal({ open, onClose }: NewProjectModalProps) {
   const { createProject, setActiveScreen } = useIdeStore();
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
-  const [template, setTemplate] = useState("polyglot");
+  const [template, setTemplate] = useState("blank");
   const [submitting, setSubmitting] = useState(false);
 
   if (!open) return null;
