@@ -15,9 +15,11 @@ import {
   Square,
   X,
 } from "lucide-react";
+import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { editorBridge } from "@/lib/editorBridge";
+import { registerAllMonacoThemes } from "@/lib/editorThemes";
 import { detectLanguageClient } from "@/lib/languageRegistry";
-import { getExtColor, getExtLabel } from "@/lib/mockData";
+import { getExtLabel } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function CodeEditorPane() {
@@ -59,6 +61,7 @@ export function CodeEditorPane() {
     columnSelection,
     ctrlClickMultiCursor,
     editorSplitRight,
+    editorSettings,
   } = useIdeStore();
 
   const [showHintIdx, setShowHintIdx] = useState(0);
@@ -173,6 +176,13 @@ export function CodeEditorPane() {
   }, [sqlSchema]);
 
   useEffect(() => {
+    const monaco = monacoRef.current;
+    if (monaco) {
+      monaco.editor.setTheme(editorSettings.theme);
+    }
+  }, [editorSettings.theme]);
+
+  useEffect(() => {
     return () => {
       editorBridge.unregister();
     };
@@ -183,20 +193,8 @@ export function CodeEditorPane() {
     monacoRef.current = monaco;
     editorBridge.register(editor, monaco);
 
-    monaco.editor.defineTheme("universal-ide-theme", {
-      base: "vs-dark",
-      inherit: true,
-      rules: [],
-      colors: {
-        "editor.background": "#0a0c10",
-        "editorGutter.background": "#0a0c10",
-        "editorLineNumber.foreground": "#596385",
-        "editorLineNumber.activeForeground": "#f0f2f5",
-        "editor.lineHighlightBackground": "#11141a",
-        "editorCursor.foreground": "#F2B441",
-      },
-    });
-    monaco.editor.setTheme("universal-ide-theme");
+    registerAllMonacoThemes(monaco);
+    monaco.editor.setTheme(useIdeStore.getState().editorSettings.theme);
 
     editor.onDidChangeCursorPosition((e) => {
       const pos = { line: e.position.lineNumber, column: e.position.column };
@@ -219,7 +217,13 @@ export function CodeEditorPane() {
     });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      void saveFile();
+      if (useIdeStore.getState().editorSettings.formatOnSave) {
+        void editor.getAction("editor.action.formatDocument")?.run().finally(() => {
+          void saveFile();
+        });
+      } else {
+        void saveFile();
+      }
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
       const st = useIdeStore.getState();
@@ -315,10 +319,7 @@ export function CodeEditorPane() {
                 }`}
               >
                 {active && <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#F2B441]" />}
-                <span
-                  className="w-[7px] h-[7px] rounded-[2px] shrink-0"
-                  style={{ backgroundColor: getExtColor(tabName) }}
-                />
+                <FileTypeIcon filename={tabName} />
                 <span>{tabName}</span>
                 <button
                   type="button"
@@ -519,7 +520,7 @@ export function CodeEditorPane() {
       )}
 
       {/* Monaco Editor (with optional Split Right group) */}
-      <div className="flex-1 min-h-0 flex relative overflow-hidden">
+      <div className={`flex-1 min-h-0 flex relative overflow-hidden ${editorSettings.fontItalic ? "italic" : ""}`}>
         <div className="flex-1 min-w-0 min-h-0 relative">
           {!activeFile && !isSqlFile ? (
             <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
@@ -534,7 +535,7 @@ export function CodeEditorPane() {
                 key={editorModelPath}
                 path={editorModelPath}
                 height="100%"
-                theme="universal-ide-theme"
+                theme={editorSettings.theme}
                 language={editorLanguage}
                 value={editorValue}
                 onMount={handleMount}
@@ -560,15 +561,24 @@ export function CodeEditorPane() {
                   }
                 }}
                 options={{
-                  fontSize: 13.5,
-                  lineHeight: 20,
-                  fontFamily: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
-                  fontLigatures: false,
+                  fontSize: editorSettings.fontSize,
+                  lineHeight: editorSettings.lineHeight,
+                  fontFamily: editorSettings.fontFamily,
+                  fontWeight: editorSettings.fontWeight,
+                  fontLigatures: editorSettings.fontLigatures,
                   minimap: { enabled: minimapEnabled },
                   glyphMargin: true,
                   scrollBeyondLastLine: false,
                   automaticLayout: true,
-                  tabSize: 4,
+                  tabSize: editorSettings.tabSize,
+                  insertSpaces: editorSettings.insertSpaces,
+                  lineNumbers: editorSettings.lineNumbers,
+                  cursorStyle: editorSettings.cursorStyle,
+                  cursorBlinking: editorSettings.cursorBlinking,
+                  renderWhitespace: editorSettings.renderWhitespace,
+                  bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
+                  autoClosingBrackets: editorSettings.autoClosingBrackets,
+                  smoothScrolling: editorSettings.smoothScrolling,
                   wordWrap: wordWrap ? "on" : "off",
                   columnSelection,
                   multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
@@ -592,14 +602,16 @@ export function CodeEditorPane() {
                   key={`split-${secondSplitFile.path}`}
                   path={`split-${secondSplitFile.path}`}
                   height="100%"
-                  theme="universal-ide-theme"
+                  theme={editorSettings.theme}
                   language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
                   value={secondSplitFile.content}
                   onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
                   options={{
-                    fontSize: 13,
-                    lineHeight: 19,
-                    fontFamily: "'JetBrains Mono', 'Cascadia Mono', Consolas, monospace",
+                    fontSize: editorSettings.fontSize,
+                    lineHeight: editorSettings.lineHeight,
+                    fontFamily: editorSettings.fontFamily,
+                    fontWeight: editorSettings.fontWeight,
+                    fontLigatures: editorSettings.fontLigatures,
                     minimap: { enabled: false },
                     scrollBeyondLastLine: false,
                     automaticLayout: true,
