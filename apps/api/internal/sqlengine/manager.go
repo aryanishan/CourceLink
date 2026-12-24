@@ -144,7 +144,7 @@ func (m *Manager) initSessionDB(dbPath, datasetID string) error {
 	}
 	defer db.Close()
 
-	if datasetID != "" {
+	if datasetID != "" && datasetID != "__empty__" {
 		ds, ok := challenges.FindDataset(datasetID)
 		if !ok {
 			return fmt.Errorf("unknown dataset: %s", datasetID)
@@ -237,13 +237,15 @@ func runSQL(ctx context.Context, db *sql.DB, sessionID, rawSQL string, maxRows i
 		return models.SQLQueryResult{QueryID: qID, SessionID: sessionID, Status: "error", Error: "no executable SQL statement found"}
 	}
 
-	var lastResult models.SQLQueryResult
 	var totalAffected int64
 	var msgs []string
+	var resultSets []models.SQLResultSet
+	var lastCols, lastColTypes []string
+	var lastGrid [][]interface{}
+	var anyTruncated bool
 
 	for i, stmt := range stmts {
-		isLast := i == len(stmts)-1
-		if returnsRows(stmt) && isLast {
+		if returnsRows(stmt) {
 			rows, err := db.QueryContext(ctx, stmt)
 			if err != nil {
 				return models.SQLQueryResult{
@@ -253,6 +255,7 @@ func runSQL(ctx context.Context, db *sql.DB, sessionID, rawSQL string, maxRows i
 					DurationMs: time.Since(start).Milliseconds(),
 					Error:      err.Error(),
 					Messages:   append(msgs, err.Error()),
+					ResultSets: resultSets,
 				}
 			}
 			cols, colTypes, grid, truncated, scanErr := scanRows(rows, maxRows)
@@ -265,28 +268,23 @@ func runSQL(ctx context.Context, db *sql.DB, sessionID, rawSQL string, maxRows i
 					DurationMs: time.Since(start).Milliseconds(),
 					Error:      scanErr.Error(),
 					Messages:   append(msgs, scanErr.Error()),
+					ResultSets: resultSets,
 				}
 			}
-			dur := time.Since(start).Milliseconds()
-			msg := fmt.Sprintf("Returned %d row(s) in %d ms.", len(grid), dur)
 			if truncated {
-				msg += fmt.Sprintf(" (truncated at %d row cap)", maxRows)
+				anyTruncated = true
 			}
-			msgs = append(msgs, msg)
-			lastResult = models.SQLQueryResult{
-				QueryID:      qID,
-				SessionID:    sessionID,
-				Status:       "success",
-				Columns:      cols,
-				ColumnTypes:  colTypes,
-				Rows:         grid,
-				RowCount:     len(grid),
-				AffectedRows: totalAffected,
-				DurationMs:   dur,
-				Messages:     msgs,
-				Truncated:    truncated,
-			}
-			return lastResult
+			resultSets = append(resultSets, models.SQLResultSet{
+				Columns:     cols,
+				ColumnTypes: colTypes,
+				Rows:        grid,
+				RowCount:    len(grid),
+			})
+			lastCols = cols
+			lastColTypes = colTypes
+			lastGrid = grid
+			msgs = append(msgs, fmt.Sprintf("Query %d returned %d row(s).", len(resultSets), len(grid)))
+			continue
 		}
 
 		res, err := db.ExecContext(ctx, stmt)
@@ -298,6 +296,7 @@ func runSQL(ctx context.Context, db *sql.DB, sessionID, rawSQL string, maxRows i
 				DurationMs: time.Since(start).Milliseconds(),
 				Error:      err.Error(),
 				Messages:   append(msgs, err.Error()),
+				ResultSets: resultSets,
 			}
 		}
 		aff, _ := res.RowsAffected()
@@ -306,17 +305,24 @@ func runSQL(ctx context.Context, db *sql.DB, sessionID, rawSQL string, maxRows i
 	}
 
 	dur := time.Since(start).Milliseconds()
+	if lastCols == nil {
+		lastCols = []string{}
+		lastColTypes = []string{}
+		lastGrid = [][]interface{}{}
+	}
 	return models.SQLQueryResult{
 		QueryID:      qID,
 		SessionID:    sessionID,
 		Status:       "success",
-		Columns:      []string{},
-		ColumnTypes:  []string{},
-		Rows:         [][]interface{}{},
-		RowCount:     0,
+		Columns:      lastCols,
+		ColumnTypes:  lastColTypes,
+		Rows:         lastGrid,
+		RowCount:     len(lastGrid),
 		AffectedRows: totalAffected,
 		DurationMs:   dur,
 		Messages:     msgs,
+		ResultSets:   resultSets,
+		Truncated:    anyTruncated,
 	}
 }
 
