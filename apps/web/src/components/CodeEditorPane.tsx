@@ -52,17 +52,16 @@ export function CodeEditorPane() {
       )
     : null;
 
-  const editorLanguage =
-    activeMode === "sql" ? "sql" : detected?.language.editor_mode || "plaintext";
-  const editorValue = activeMode === "sql" ? sqlContent : activeFile?.content ?? "";
+  const isSqlFile = detected?.language.language_id === "sql" || (activeMode === "sql" && !activeFile);
+  const editorLanguage = isSqlFile ? "sql" : detected?.language.editor_mode || "plaintext";
+  const editorValue = activeFile ? activeFile.content : activeMode === "sql" ? sqlContent : "";
   const activeBreakpoints = activeFilePath ? breakpoints[activeFilePath] || [] : [];
 
-  // Render Monaco breakpoint gutter markers
   useEffect(() => {
     const editor = editorRef.current;
     const monaco = monacoRef.current;
     if (!editor || !monaco) return;
-    if (activeMode !== "code") {
+    if (isSqlFile) {
       decorationsRef.current = editor.deltaDecorations(decorationsRef.current, []);
       return;
     }
@@ -75,7 +74,7 @@ export function CodeEditorPane() {
       },
     }));
     decorationsRef.current = editor.deltaDecorations(decorationsRef.current, decs);
-  }, [activeBreakpoints, activeMode, activeFilePath]);
+  }, [activeBreakpoints, isSqlFile, activeFilePath]);
 
   useEffect(() => {
     const monaco = monacoRef.current;
@@ -149,9 +148,7 @@ export function CodeEditorPane() {
     });
 
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      if (useIdeStore.getState().activeMode === "code") {
-        void saveFile();
-      }
+      void saveFile();
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
       if (useIdeStore.getState().activeMode === "sql") {
@@ -186,9 +183,9 @@ export function CodeEditorPane() {
         }
       `}</style>
 
-      {/* 40px Tab Bar */}
-      {activeMode === "code" ? (
-        <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center overflow-x-auto select-none shrink-0">
+      {/* Unified 40px Tab Bar for ALL languages including .sql */}
+      <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
+        <div className="flex items-center h-full overflow-x-auto">
           {openTabs.map((tabPath) => {
             const f = files.find((x) => x.path === tabPath);
             const active = tabPath === activeFilePath;
@@ -256,15 +253,9 @@ export function CodeEditorPane() {
             </button>
           )}
         </div>
-      ) : (
-        <div className="h-[40px] bg-[#11141a] border-b border-[#232834] px-3 flex items-center justify-between select-none shrink-0">
-          <div className="h-full px-3.5 bg-[#0a0c10] border-r border-[#232834] flex items-center gap-2 font-mono text-[13px] text-[#f0f2f5] relative">
-            <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#F2B441]" />
-            <span className="w-[7px] h-[7px] rounded-[2px] bg-[#4FD1B8]" />
-            <span>{activeChallenge ? `${activeChallenge.id}.sql` : "query.sql"}</span>
-          </div>
 
-          <div className="flex items-center gap-2">
+        {isSqlFile && (
+          <div className="px-3 flex items-center gap-2 shrink-0">
             {savingQueryName ? (
               <form
                 onSubmit={(e) => {
@@ -300,11 +291,11 @@ export function CodeEditorPane() {
               </button>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </div>
 
-      {/* Active SQL Challenge Banner */}
-      {activeMode === "sql" && activeChallenge && (
+      {/* Active SQL Challenge Banner (shown only when a challenge is active) */}
+      {isSqlFile && activeChallenge && (
         <div className="bg-[#11141a] border-b border-[#232834] px-4 py-2.5 space-y-1.5 shrink-0">
           <div className="flex items-start justify-between gap-3">
             <div className="space-y-1">
@@ -358,7 +349,7 @@ export function CodeEditorPane() {
 
       {/* Monaco Editor */}
       <div className="flex-1 min-h-0 relative">
-        {activeMode === "code" && !activeFile ? (
+        {!activeFile && !isSqlFile ? (
           <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
             <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
             <p className="text-[12px] max-w-sm">
@@ -374,10 +365,11 @@ export function CodeEditorPane() {
             onMount={handleMount}
             onChange={(val) => {
               const next = val ?? "";
-              if (activeMode === "sql") {
-                setSqlContent(next);
-              } else if (activeFile) {
+              if (activeFile) {
                 updateFileContent(activeFile.path, next);
+                if (isSqlFile) setSqlContent(next);
+              } else if (isSqlFile) {
+                setSqlContent(next);
               }
             }}
             options={{
@@ -386,7 +378,7 @@ export function CodeEditorPane() {
               fontFamily: "var(--font-mono), 'JetBrains Mono', monospace",
               fontLigatures: false,
               minimap: { enabled: false },
-              glyphMargin: activeMode === "code",
+              glyphMargin: !isSqlFile,
               scrollBeyondLastLine: false,
               automaticLayout: true,
               tabSize: 4,
