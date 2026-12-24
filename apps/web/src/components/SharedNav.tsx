@@ -2,6 +2,7 @@
 
 import React from "react";
 import { Search } from "lucide-react";
+import { CourceLinkLogo } from "@/components/CourceLinkLogo";
 import { type ActiveScreen, useIdeStore } from "@/store/useIdeStore";
 
 export function SharedNav() {
@@ -34,13 +35,11 @@ export function SharedNav() {
         <button
           type="button"
           onClick={() => setActiveScreen("home")}
-          className="flex items-center gap-2.5 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
+          className="flex items-center gap-2 shrink-0 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#F2B441] rounded-[6px]"
         >
-          <span className="w-[18px] h-[18px] rounded-[4px] bg-[#F2B441] flex items-center justify-end p-[2px]">
-            <span className="w-[6px] h-full rounded-[2px] bg-[#171B28]" />
-          </span>
-          <span className="font-mono text-[14px] font-semibold text-[#E9EBF4] tracking-tight">
-            universal_ide
+          <CourceLinkLogo size={24} />
+          <span className="font-sans text-[15px] font-semibold text-[#E9EBF4] tracking-tight">
+            CourceLink
           </span>
         </button>
 
