@@ -2,7 +2,6 @@
 
 import React from "react";
 import {
-  CircleUserRound,
   Database,
   Files,
   GitBranch,
@@ -19,7 +18,6 @@ export function ActivityBar() {
     setActivityView,
     files,
     challenges,
-    user,
   } = useIdeStore();
 
   const dirtyCount = files.filter((f) => f.dirty).length;
@@ -30,40 +28,40 @@ export function ActivityBar() {
     label: string;
     icon: React.ReactNode;
     badge?: number | string;
+    accent?: string;
   }[] = [
     {
       id: "explorer",
-      label: "Explorer (Ctrl+Shift+E)",
-      icon: <Files className="w-[22px] h-[22px] stroke-[1.6]" />,
+      label: "Explorer (Ctrl+B)",
+      icon: <Files className="w-[19px] h-[19px] stroke-[1.7]" />,
     },
     {
       id: "search",
-      label: "Search Across Files (Ctrl+Shift+F)",
-      icon: <Search className="w-[22px] h-[22px] stroke-[1.6]" />,
+      label: "Search Across Files",
+      icon: <Search className="w-[19px] h-[19px] stroke-[1.7]" />,
     },
     {
       id: "sync",
       label: "Workspace Sync & Changes",
-      icon: <GitBranch className="w-[22px] h-[22px] stroke-[1.6]" />,
+      icon: <GitBranch className="w-[19px] h-[19px] stroke-[1.7]" />,
       badge: dirtyCount > 0 ? dirtyCount : undefined,
     },
     {
       id: "sql",
-      label: "SQL Lab & Database Explorer",
-      icon: <Database className="w-[22px] h-[22px] stroke-[1.6]" />,
+      label: "SQL Lab & Schema Explorer",
+      icon: <Database className="w-[19px] h-[19px] stroke-[1.7]" />,
     },
     {
       id: "practice",
       label: "SQL Practice Challenges",
-      icon: <Trophy className="w-[22px] h-[22px] stroke-[1.6]" />,
+      icon: <Trophy className="w-[19px] h-[19px] stroke-[1.7]" />,
       badge: challenges.length > 0 ? `${solvedCount}` : undefined,
     },
   ];
 
   return (
-    <aside className="w-[48px] bg-[#181818] border-r border-[#2b2b2b] flex flex-col justify-between items-center py-1 select-none shrink-0">
-      {/* Top Views */}
-      <div className="w-full flex flex-col items-center">
+    <aside className="w-[46px] bg-[#0b0e14] border-r border-[#1e2532] flex flex-col justify-between items-center py-2 select-none shrink-0">
+      <div className="w-full flex flex-col items-center gap-1 px-1.5">
         {topItems.map((item) => {
           const active = sidebarOpen && activityView === item.id;
           return (
@@ -72,14 +70,18 @@ export function ActivityBar() {
               type="button"
               onClick={() => setActivityView(item.id)}
               title={item.label}
-              className={`relative w-full h-[48px] flex items-center justify-center transition ${
-                active ? "text-white" : "text-[#858585] hover:text-white"
+              className={`relative w-full h-[36px] rounded-lg flex items-center justify-center transition ${
+                active
+                  ? "bg-[#161e2e] text-[#f2c94c] shadow-inner"
+                  : "text-[#64748b] hover:text-[#e2e8f0] hover:bg-[#131823]"
               }`}
             >
-              {active && <span className="absolute left-0 top-0 bottom-0 w-[2px] bg-[#0078d4]" />}
+              {active && (
+                <span className="absolute -left-1.5 top-2 bottom-2 w-[2.5px] rounded-r bg-[#f2c94c]" />
+              )}
               {item.icon}
               {item.badge !== undefined && (
-                <span className="absolute bottom-1.5 right-1.5 min-w-[16px] h-[16px] px-1 rounded-full bg-[#0078d4] text-white text-[9px] font-bold flex items-center justify-center leading-none">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[15px] h-[15px] px-1 rounded-full bg-[#38bdf8] text-[#0b0e14] text-[9px] font-bold flex items-center justify-center leading-none">
                   {item.badge}
                 </span>
               )}
@@ -88,28 +90,21 @@ export function ActivityBar() {
         })}
       </div>
 
-      {/* Bottom Account & Settings */}
-      <div className="w-full flex flex-col items-center pb-1">
-        <button
-          type="button"
-          onClick={() => setActivityView("sync")}
-          title={user ? `Account: ${user.name} (${user.email})` : "Account"}
-          className="w-full h-[44px] flex items-center justify-center text-[#858585] hover:text-white transition"
-        >
-          <CircleUserRound className="w-[22px] h-[22px] stroke-[1.6]" />
-        </button>
+      <div className="w-full flex flex-col items-center px-1.5">
         <button
           type="button"
           onClick={() => setActivityView("settings")}
-          title="Language & Runtime Registry"
-          className={`relative w-full h-[44px] flex items-center justify-center transition ${
-            sidebarOpen && activityView === "settings" ? "text-white" : "text-[#858585] hover:text-white"
+          title="Auto Language & Runtime Registry"
+          className={`relative w-full h-[36px] rounded-lg flex items-center justify-center transition ${
+            sidebarOpen && activityView === "settings"
+              ? "bg-[#161e2e] text-[#f2c94c]"
+              : "text-[#64748b] hover:text-[#e2e8f0] hover:bg-[#131823]"
           }`}
         >
           {sidebarOpen && activityView === "settings" && (
-            <span className="absolute left-0 top-0 bottom-0 w-[2px] bg-[#0078d4]" />
+            <span className="absolute -left-1.5 top-2 bottom-2 w-[2.5px] rounded-r bg-[#f2c94c]" />
           )}
-          <Settings className="w-[22px] h-[22px] stroke-[1.6]" />
+          <Settings className="w-[19px] h-[19px] stroke-[1.7]" />
         </button>
       </div>
     </aside>
