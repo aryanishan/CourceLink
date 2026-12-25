@@ -1,6 +1,11 @@
 package execution
 
-import "testing"
+import (
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
 
 func TestExtractJavaClasses(t *testing.T) {
 	src := `public class Main {
@@ -21,5 +26,68 @@ class RunnerApp {
 }`
 	if got := extractJavaMainClass(pkgPrivate); got != "RunnerApp" {
 		t.Fatalf("extractJavaMainClass(pkgPrivate) = %q, want RunnerApp", got)
+	}
+}
+
+func TestSandboxedEnvStripsSecretsAndKeepsPath(t *testing.T) {
+	t.Setenv("JWT_SECRET", "super-secret-value")
+	t.Setenv("CONTROL_DB_DSN", "postgres://secret")
+
+	workDir := t.TempDir()
+	env := sandboxedEnv(workDir)
+
+	var hasPath, hasSandbox bool
+	for _, entry := range env {
+		if strings.HasPrefix(strings.ToUpper(entry), "JWT_SECRET=") {
+			t.Fatalf("expected JWT_SECRET to be stripped from worker env")
+		}
+		if strings.HasPrefix(strings.ToUpper(entry), "CONTROL_DB_DSN=") {
+			t.Fatalf("expected CONTROL_DB_DSN to be stripped from worker env")
+		}
+		if strings.HasPrefix(strings.ToUpper(entry), "PATH=") {
+			hasPath = true
+		}
+		if entry == "COURCELINK_SANDBOX=1" {
+			hasSandbox = true
+		}
+	}
+	if !hasPath {
+		t.Fatalf("expected PATH in sandboxedEnv")
+	}
+	if !hasSandbox {
+		t.Fatalf("expected COURCELINK_SANDBOX=1 in sandboxedEnv")
+	}
+}
+
+func TestBuildCommandSpecNestedGoModule(t *testing.T) {
+	if findFirstBinary("go") == "" {
+		t.Skip("go binary not present in test environment")
+	}
+	workDir := t.TempDir()
+	modRoot := filepath.Join(workDir, "apps", "api")
+	pkgDir := filepath.Join(modRoot, "cmd", "server")
+	if err := os.MkdirAll(pkgDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(modRoot, "go.mod"), []byte("module example/api\ngo 1.22\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	mainGo := filepath.Join(pkgDir, "main.go")
+	if err := os.WriteFile(mainGo, []byte("package main\nfunc main(){}\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	compileArgs, compileDir, runCmd, err := buildCommandSpec("go", workDir, mainGo, false, nil, "")
+	if err != nil {
+		t.Fatalf("buildCommandSpec(go) failed: %v", err)
+	}
+	if compileDir != modRoot {
+		t.Fatalf("compileDir = %q, want %q", compileDir, modRoot)
+	}
+	if len(compileArgs) == 0 || compileArgs[len(compileArgs)-1] != "./cmd/server" {
+		t.Fatalf("unexpected go build args: %v", compileArgs)
+	}
+	if len(runCmd) == 0 {
+		t.Fatalf("expected runCmd binary path")
 	}
 }
