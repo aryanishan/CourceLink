@@ -407,7 +407,7 @@ let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
 
 const MAX_OUTPUT_CHARS = 120_000;
-const MAX_INLINE_UPLOAD_BYTES = 512 * 1024;
+const MAX_INLINE_UPLOAD_BYTES = 2 * 1024 * 1024;
 const PROJECT_MANIFEST_NAMES = new Set([
   "package.json",
   "requirements.txt",
@@ -427,14 +427,28 @@ function appendBoundedOutput(prev: string, chunk: string): string {
   return "[...earlier output truncated to preserve memory...]\n" + combined.slice(-MAX_OUTPUT_CHARS);
 }
 
+function findNearestManifestScope(files: WorkspaceFile[], activeFilePath: string): string {
+  const pathSet = new Set(files.map((f) => f.path));
+  const parts = activeFilePath.split("/").filter(Boolean);
+  for (let i = parts.length - 1; i >= 1; i--) {
+    const dirPrefix = parts.slice(0, i).join("/") + "/";
+    for (const m of PROJECT_MANIFEST_NAMES) {
+      if (pathSet.has(dirPrefix + m)) {
+        return dirPrefix;
+      }
+    }
+  }
+  return activeFilePath.includes("/")
+    ? activeFilePath.slice(0, activeFilePath.lastIndexOf("/") + 1)
+    : "";
+}
+
 function selectExecutionContextFiles(
   files: WorkspaceFile[],
   activeFilePath: string,
   execTargetPath: string
 ): { path: string; content: string }[] {
-  const targetDir = activeFilePath.includes("/")
-    ? activeFilePath.slice(0, activeFilePath.lastIndexOf("/") + 1)
-    : "";
+  const scopePrefix = findNearestManifestScope(files, activeFilePath);
   const out: { path: string; content: string }[] = [];
   let usedBytes = 0;
 
@@ -445,12 +459,12 @@ function selectExecutionContextFiles(
     usedBytes += active.content.length;
   }
 
-  // Pass 2: include same-directory files and manifests within upload budget (O(N))
+  // Pass 2: include files in the nearest project/manifest scope and root manifests (O(N))
   for (const f of files) {
     if (f.path === activeFilePath) continue;
     const base = (f.path.split("/").pop() || f.path).toLowerCase();
-    const inSameDir = targetDir ? f.path.startsWith(targetDir) : !f.path.includes("/");
-    if (!inSameDir && !PROJECT_MANIFEST_NAMES.has(base)) continue;
+    const inScope = scopePrefix ? f.path.startsWith(scopePrefix) : !f.path.includes("/");
+    if (!inScope && !PROJECT_MANIFEST_NAMES.has(base)) continue;
     if (usedBytes + f.content.length > MAX_INLINE_UPLOAD_BYTES) continue;
     out.push({ path: f.path, content: f.content });
     usedBytes += f.content.length;
@@ -1039,10 +1053,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
 
     // Pure directory navigation (cd) uses fast cwd update
+    const terminalProjectKey = activeProject?.id || localFolderName || "default";
     if (op === "cd" || op === "cd..") {
       try {
         const { result } = await api.execTerminal(
-          activeProject?.id || "default",
+          terminalProjectKey,
           sess.shell,
           sess.cwdRel,
           cmd,
@@ -1077,7 +1092,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     try {
       const { job } = await api.startTerminalJob(
-        activeProject?.id || "default",
+        terminalProjectKey,
         sess.shell,
         sess.cwdRel,
         cmd,
