@@ -6,7 +6,7 @@ import {
   detectLanguageClient,
   detectLanguageFromContent,
 } from "@/lib/languageRegistry";
-import type { EditorThemeId } from "@/lib/editorThemes";
+import { EDITOR_THEMES, type EditorThemeId } from "@/lib/editorThemes";
 import {
   buildHtmlPreviewSrcDoc,
   runJavaScriptInWorker,
@@ -116,6 +116,37 @@ function resolveJavaExecTarget(filePath: string, content: string): string {
   return `${prefix}${m[1]}.java`;
 }
 
+export interface FileTimelineEvent {
+  id: string;
+  label: string;
+  time: string;
+}
+
+function loadSavedInstalledThemes(): string[] {
+  const defaults = EDITOR_THEMES.filter((t) => t.defaultInstalled).map((t) => t.id);
+  if (typeof window === "undefined") return defaults;
+  try {
+    const raw = localStorage.getItem("courcelink_installed_themes");
+    if (!raw) return defaults;
+    const parsed = JSON.parse(raw);
+    if (Array.isArray(parsed) && parsed.length > 0) {
+      return Array.from(new Set([...defaults, ...parsed.filter((x) => typeof x === "string")]));
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return defaults;
+}
+
+function persistInstalledThemes(ids: string[]) {
+  if (typeof window === "undefined") return;
+  try {
+    localStorage.setItem("courcelink_installed_themes", JSON.stringify(ids));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export type ActiveMode = "code" | "sql";
 export type ActiveScreen = "home" | "editor" | "sql" | "practice" | "profile";
 export type SQLEngineChoice = "pglite" | "sqlite" | "duckdb";
@@ -195,6 +226,8 @@ interface IdeState {
   activeIdeModal: IdeModalType;
   settingsOpen: boolean;
   editorSettings: IdeSettings;
+  installedThemeIds: string[];
+  fileTimeline: Record<string, FileTimelineEvent[]>;
   ideNotice: string | null;
   profileStats: ProfileStats | null;
   projects: Project[];
@@ -288,6 +321,9 @@ interface IdeState {
   setSettingsOpen: (open: boolean) => void;
   updateSettings: (partial: Partial<IdeSettings>) => void;
   resetSettings: () => void;
+  installTheme: (themeId: string, activate?: boolean) => void;
+  uninstallTheme: (themeId: string) => void;
+  recordFileEvent: (path: string, label: string) => void;
   setIdeNotice: (notice: string | null) => void;
   closeAllTabs: () => void;
   saveAllFiles: () => Promise<void>;
@@ -393,6 +429,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   activeIdeModal: null,
   settingsOpen: false,
   editorSettings: loadSavedSettings(),
+  installedThemeIds: loadSavedInstalledThemes(),
+  fileTimeline: {},
   ideNotice: null,
   profileStats: null,
   projects: [],
@@ -677,12 +715,53 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set((s) => {
       const next = { ...s.editorSettings, ...partial };
       persistSettings(next);
-      return { editorSettings: next };
+      let nextInstalled = s.installedThemeIds;
+      if (partial.theme && !nextInstalled.includes(partial.theme)) {
+        nextInstalled = [...nextInstalled, partial.theme];
+        persistInstalledThemes(nextInstalled);
+      }
+      return { editorSettings: next, installedThemeIds: nextInstalled };
     }),
   resetSettings: () => {
     persistSettings(DEFAULT_IDE_SETTINGS);
     set({ editorSettings: DEFAULT_IDE_SETTINGS, wordWrap: false, minimapEnabled: false, autoSaveEnabled: true });
   },
+  installTheme: (themeId, activate = false) =>
+    set((s) => {
+      const nextInstalled = s.installedThemeIds.includes(themeId)
+        ? s.installedThemeIds
+        : [...s.installedThemeIds, themeId];
+      persistInstalledThemes(nextInstalled);
+      if (activate) {
+        const nextSettings = { ...s.editorSettings, theme: themeId };
+        persistSettings(nextSettings);
+        return { installedThemeIds: nextInstalled, editorSettings: nextSettings };
+      }
+      return { installedThemeIds: nextInstalled };
+    }),
+  uninstallTheme: (themeId) =>
+    set((s) => {
+      if (themeId === "courcelink-dark") return {};
+      const nextInstalled = s.installedThemeIds.filter((id) => id !== themeId);
+      persistInstalledThemes(nextInstalled);
+      if (s.editorSettings.theme === themeId) {
+        const nextSettings = { ...s.editorSettings, theme: "courcelink-dark" };
+        persistSettings(nextSettings);
+        return { installedThemeIds: nextInstalled, editorSettings: nextSettings };
+      }
+      return { installedThemeIds: nextInstalled };
+    }),
+  recordFileEvent: (path, label) =>
+    set((s) => {
+      const existing = s.fileTimeline[path] || [];
+      const time = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+      return {
+        fileTimeline: {
+          ...s.fileTimeline,
+          [path]: [{ id: safeUuid(), label, time }, ...existing].slice(0, 20),
+        },
+      };
+    }),
   setIdeNotice: (ideNotice) => set({ ideNotice }),
   setTerminalSplitOpen: (terminalSplitOpen) => set({ terminalSplitOpen }),
 
