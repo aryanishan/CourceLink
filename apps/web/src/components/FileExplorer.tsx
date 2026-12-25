@@ -2,9 +2,12 @@
 
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Braces,
   ChevronDown,
   ChevronRight,
   ChevronsDownUp,
+  Clock,
+  Copy,
   FilePlus,
   FolderOpen,
   FolderPlus,
@@ -13,6 +16,8 @@ import {
   Trash2,
 } from "lucide-react";
 import { FileTypeIcon, FolderTypeIcon } from "@/components/FileTypeIcon";
+import { extractCodeOutline } from "@/lib/codeOutline";
+import { editorBridge } from "@/lib/editorBridge";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtColor } from "@/lib/mockData";
 import {
@@ -126,9 +131,12 @@ export function FileExplorer() {
     openLocalFolderEntries,
     openLocalFiles,
     setIdeNotice,
+    fileTimeline,
   } = useIdeStore();
 
   const [rootExpanded, setRootExpanded] = useState(true);
+  const [outlineOpen, setOutlineOpen] = useState(false);
+  const [timelineOpen, setTimelineOpen] = useState(false);
   const [expandedFolders, setExpandedFolders] = useState<Record<string, boolean>>({});
   const [selectedFolderPath, setSelectedFolderPath] = useState<string>("");
   const [creatingMode, setCreatingMode] = useState<"file" | "folder" | null>(null);
@@ -138,12 +146,24 @@ export function FileExplorer() {
   const [renameDraft, setRenameDraft] = useState("");
   const [menuOpen, setMenuOpen] = useState(false);
   const [isDragOver, setIsDragOver] = useState(false);
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    path: string;
+    type: "file" | "folder";
+  } | null>(null);
 
   const menuRef = useRef<HTMLDivElement>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
   const folderPickerRef = useRef<HTMLInputElement>(null);
 
   const tree = useMemo(() => buildExplorerTree(files, folders), [files, folders]);
+  const activeFileObj = files.find((f) => f.path === activeFilePath) || null;
+  const outlineSymbols = useMemo(
+    () => (activeFileObj ? extractCodeOutline(activeFileObj.path, activeFileObj.content) : []),
+    [activeFileObj]
+  );
+  const activeTimeline = activeFilePath ? fileTimeline[activeFilePath] || [] : [];
 
   const workspaceLabel =
     workspaceMode === "local" && localFolderName
@@ -170,12 +190,13 @@ export function FileExplorer() {
     });
   }, [activeFilePath]);
 
-  // Close "..." menu on outside click
+  // Close "..." menu & right-click context menu on outside click
   useEffect(() => {
     const onDocDown = (e: MouseEvent) => {
       if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
         setMenuOpen(false);
       }
+      setContextMenu(null);
     };
     document.addEventListener("mousedown", onDocDown);
     return () => document.removeEventListener("mousedown", onDocDown);
@@ -418,6 +439,11 @@ export function FileExplorer() {
                 setSelectedFolderPath(node.path);
                 setExpandedFolders((prev) => ({ ...prev, [node.path]: !prev[node.path] }));
               }}
+              onContextMenu={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setContextMenu({ x: e.clientX, y: e.clientY, path: node.path, type: "folder" });
+              }}
               style={{ paddingLeft: `${indentPx}px` }}
               className={`group relative h-[26px] pr-2 flex items-center justify-between gap-1 cursor-pointer transition ${
                 isSelectedFolder
@@ -513,6 +539,11 @@ export function FileExplorer() {
               : "";
             setSelectedFolderPath(parentDir);
             selectFile(f.path);
+          }}
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setContextMenu({ x: e.clientX, y: e.clientY, path: f.path, type: "file" });
           }}
           style={{ paddingLeft: `${indentPx + 14}px` }}
           className={`group relative h-[26px] pr-2 flex items-center justify-between gap-1.5 cursor-pointer transition ${
@@ -778,6 +809,162 @@ export function FileExplorer() {
           </div>
         )}
       </div>
+
+      {/* VS Code Outline Section */}
+      <div className="border-t border-[#232834] shrink-0">
+        <button
+          type="button"
+          onClick={() => setOutlineOpen((v) => !v)}
+          className="w-full h-[26px] px-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5] hover:bg-[#181c24]/60"
+        >
+          <span className="flex items-center gap-1">
+            {outlineOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Outline</span>
+          </span>
+          {outlineSymbols.length > 0 && (
+            <span className="text-[10px] font-mono text-[#F2B441]">{outlineSymbols.length}</span>
+          )}
+        </button>
+        {outlineOpen && (
+          <div className="max-h-36 overflow-y-auto px-2 pb-1.5 space-y-0.5">
+            {outlineSymbols.length === 0 ? (
+              <div className="px-3 py-1.5 text-[11px] text-[#8b949e]">
+                {activeFileObj ? "No symbols found in active editor." : "Open a file to inspect outline."}
+              </div>
+            ) : (
+              outlineSymbols.map((sym, idx) => (
+                <button
+                  key={`${sym.name}-${sym.line}-${idx}`}
+                  type="button"
+                  onClick={() => editorBridge.revealLine(sym.line, 1)}
+                  className="w-full px-2 py-1 rounded-[4px] hover:bg-[#181c24] text-left flex items-center justify-between gap-2 text-[11.5px]"
+                >
+                  <span className="flex items-center gap-1.5 min-w-0 text-[#f0f2f5]">
+                    <Braces className="w-3 h-3 text-[#F2B441] shrink-0" />
+                    <span className="truncate font-mono">{sym.name}</span>
+                  </span>
+                  <span className="text-[10px] font-mono text-[#8b949e] shrink-0">:{sym.line}</span>
+                </button>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* VS Code Timeline Section */}
+      <div className="border-t border-[#232834] shrink-0">
+        <button
+          type="button"
+          onClick={() => setTimelineOpen((v) => !v)}
+          className="w-full h-[26px] px-2 flex items-center justify-between text-[11px] font-semibold uppercase tracking-wider text-[#8b949e] hover:text-[#f0f2f5] hover:bg-[#181c24]/60"
+        >
+          <span className="flex items-center gap-1">
+            {timelineOpen ? (
+              <ChevronDown className="w-3.5 h-3.5 shrink-0" />
+            ) : (
+              <ChevronRight className="w-3.5 h-3.5 shrink-0" />
+            )}
+            <span>Timeline</span>
+          </span>
+        </button>
+        {timelineOpen && (
+          <div className="max-h-32 overflow-y-auto px-2 pb-1.5 space-y-1">
+            {!activeFileObj ? (
+              <div className="px-3 py-1.5 text-[11px] text-[#8b949e]">No active file.</div>
+            ) : activeTimeline.length === 0 ? (
+              <div className="px-2 py-1 flex items-center gap-2 text-[11px] text-[#8b949e]">
+                <Clock className="w-3 h-3 text-[#72D690] shrink-0" />
+                <span>{activeFileObj.dirty ? "Modified working tree" : "Saved snapshot ready"}</span>
+              </div>
+            ) : (
+              activeTimeline.map((ev) => (
+                <div
+                  key={ev.id}
+                  className="px-2 py-0.5 flex items-center justify-between gap-2 text-[11px] text-[#c9d1d9]"
+                >
+                  <span className="truncate">{ev.label}</span>
+                  <span className="font-mono text-[10px] text-[#8b949e] shrink-0">{ev.time}</span>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+      </div>
+
+      {/* Right-click Explorer Context Menu */}
+      {contextMenu && (
+        <div
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          onMouseDown={(e) => e.stopPropagation()}
+          className="fixed z-50 w-48 py-1 rounded-[6px] bg-[#181c24] border border-[#232834] shadow-2xl text-[12px] text-[#f0f2f5]"
+        >
+          {contextMenu.type === "folder" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const p = contextMenu.path;
+                  setContextMenu(null);
+                  startCreate("file", p);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2B441] hover:text-[#0a0c10] flex items-center gap-2"
+              >
+                <FilePlus className="w-3.5 h-3.5" /> New File...
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const p = contextMenu.path;
+                  setContextMenu(null);
+                  startCreate("folder", p);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-[#F2B441] hover:text-[#0a0c10] flex items-center gap-2"
+              >
+                <FolderPlus className="w-3.5 h-3.5" /> New Folder...
+              </button>
+              <div className="my-1 h-px bg-[#232834]" />
+            </>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              void navigator.clipboard?.writeText(contextMenu.path);
+              setIdeNotice(`Copied path: ${contextMenu.path}`);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#F2B441] hover:text-[#0a0c10] flex items-center gap-2"
+          >
+            <Copy className="w-3.5 h-3.5" /> Copy Relative Path
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setRenamingKey(`${contextMenu.type}:${contextMenu.path}`);
+              setRenameDraft(contextMenu.path);
+              setContextMenu(null);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#F2B441] hover:text-[#0a0c10] flex items-center gap-2"
+          >
+            <Pencil className="w-3.5 h-3.5" /> Rename
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const target = contextMenu;
+              setContextMenu(null);
+              if (target.type === "folder") void deleteFolder(target.path);
+              else void deleteFile(target.path);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-[#FF7A8A] hover:text-[#0a0c10] flex items-center gap-2 text-[#FF7A8A]"
+          >
+            <Trash2 className="w-3.5 h-3.5" /> Delete
+          </button>
+        </div>
+      )}
 
       {/* Footer Hint */}
       <div className="px-3 py-2 border-t border-[#232834] text-[11px] text-[#8b949e] leading-snug flex items-center justify-between gap-2">
