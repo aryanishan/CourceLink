@@ -41,33 +41,106 @@ export function setToken(token: string | null) {
   }
 }
 
-async function apiFetch<T>(path: string, init: RequestInit = {}): Promise<T> {
-  const token = getToken();
-  const headers: Record<string, string> = {
-    "Content-Type": "application/json",
-    ...(init.headers as Record<string, string> | undefined),
+const DEFAULT_TIMEOUT_MS = 18_000;
+const LONG_TIMEOUT_MS = 45_000;
+const CATALOG_CACHE_TTL_MS = 60_000;
+
+const inFlightGets = new Map<string, Promise<unknown>>();
+const catalogCache = new Map<string, { expiresAt: number; data: unknown }>();
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function apiFetch<T>(
+  path: string,
+  init: RequestInit = {},
+  opts?: { timeoutMs?: number; cacheTtlMs?: number }
+): Promise<T> {
+  const method = (init.method || "GET").toUpperCase();
+  const cacheTtlMs = opts?.cacheTtlMs ?? 0;
+
+  if (method === "GET" && cacheTtlMs > 0) {
+    const cached = catalogCache.get(path);
+    if (cached && cached.expiresAt > Date.now()) {
+      return cached.data as T;
+    }
+  }
+
+  if (method === "GET" && inFlightGets.has(path)) {
+    return inFlightGets.get(path) as Promise<T>;
+  }
+
+  const runRequest = async (): Promise<T> => {
+    const maxAttempts = method === "GET" ? 3 : 1;
+    const timeoutMs = opts?.timeoutMs ?? DEFAULT_TIMEOUT_MS;
+
+    for (let attempt = 0; attempt < maxAttempts; attempt++) {
+      const controller = new AbortController();
+      const timer = setTimeout(() => controller.abort(), timeoutMs);
+      const token = getToken();
+      const headers: Record<string, string> = {
+        "Content-Type": "application/json",
+        ...(init.headers as Record<string, string> | undefined),
+      };
+      if (token) {
+        headers["Authorization"] = `Bearer ${token}`;
+      }
+
+      try {
+        const res = await fetch(`${getApiBase()}${path}`, {
+          ...init,
+          headers,
+          credentials: "include",
+          signal: controller.signal,
+        });
+        clearTimeout(timer);
+
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          if (method === "GET" && res.status >= 502 && attempt < maxAttempts - 1) {
+            await sleep(300 * (attempt + 1));
+            continue;
+          }
+          const err = new Error(data.error || `Request failed (${res.status})`) as Error & {
+            status?: number;
+            data?: unknown;
+          };
+          err.status = res.status;
+          err.data = data;
+          throw err;
+        }
+        if (method === "GET" && cacheTtlMs > 0) {
+          catalogCache.set(path, { expiresAt: Date.now() + cacheTtlMs, data });
+        }
+        return data as T;
+      } catch (err) {
+        clearTimeout(timer);
+        const isAbort = err instanceof DOMException && err.name === "AbortError";
+        const isRetryable =
+          method === "GET" && attempt < maxAttempts - 1 && (isAbort || !(err as { status?: number })?.status);
+        if (isRetryable) {
+          await sleep(350 * (attempt + 1));
+          continue;
+        }
+        if (isAbort) {
+          throw new Error("Request timed out — slow or interrupted network connection.");
+        }
+        throw err;
+      }
+    }
+    throw new Error("Request failed");
   };
-  if (token) {
-    headers["Authorization"] = `Bearer ${token}`;
+
+  if (method === "GET") {
+    const promise = runRequest().finally(() => {
+      inFlightGets.delete(path);
+    });
+    inFlightGets.set(path, promise);
+    return promise;
   }
 
-  const res = await fetch(`${getApiBase()}${path}`, {
-    ...init,
-    headers,
-    credentials: "include",
-  });
-
-  const data = await res.json().catch(() => ({}));
-  if (!res.ok) {
-    const err = new Error(data.error || `Request failed (${res.status})`) as Error & {
-      status?: number;
-      data?: unknown;
-    };
-    err.status = res.status;
-    err.data = data;
-    throw err;
-  }
-  return data as T;
+  return runRequest();
 }
 
 export const api = {
@@ -92,14 +165,17 @@ export const api = {
     }),
   getMyStats: () => apiFetch<{ stats: ProfileStats }>("/v1/me/stats"),
 
-  // Registry & Metadata
-  listLanguages: () => apiFetch<{ registry_version: string; languages: LanguageSpec[] }>("/v1/languages"),
+  // Registry & Metadata (cached locally for instant slow-network responsiveness)
+  listLanguages: () =>
+    apiFetch<{ registry_version: string; languages: LanguageSpec[] }>("/v1/languages", {}, { cacheTtlMs: CATALOG_CACHE_TTL_MS }),
   detectLanguage: (filename: string, projectFiles: string[]) =>
     apiFetch<DetectionResult>(
       `/v1/languages/detect?filename=${encodeURIComponent(filename)}&project_files=${encodeURIComponent(projectFiles.join(","))}`
     ),
-  listSQLEngines: () => apiFetch<{ engines: SQLEngineInfo[] }>("/v1/sql/engines"),
-  listDatasets: () => apiFetch<{ datasets: DatasetDefinition[] }>("/v1/sql/datasets"),
+  listSQLEngines: () =>
+    apiFetch<{ engines: SQLEngineInfo[] }>("/v1/sql/engines", {}, { cacheTtlMs: CATALOG_CACHE_TTL_MS }),
+  listDatasets: () =>
+    apiFetch<{ datasets: DatasetDefinition[] }>("/v1/sql/datasets", {}, { cacheTtlMs: CATALOG_CACHE_TTL_MS }),
 
   // Projects & Files
   listProjects: () => apiFetch<{ projects: Project[] }>("/v1/projects"),
@@ -131,10 +207,14 @@ export const api = {
       }
     ),
   importFiles: (name: string, files: { path: string; content: string }[], projectId?: string) =>
-    apiFetch<{ project_id: string; imported_count: number; files: WorkspaceFile[] }>("/v1/files/import", {
-      method: "POST",
-      body: JSON.stringify({ project_id: projectId, name, files }),
-    }),
+    apiFetch<{ project_id: string; imported_count: number; files: WorkspaceFile[] }>(
+      "/v1/files/import",
+      {
+        method: "POST",
+        body: JSON.stringify({ project_id: projectId, name, files }),
+      },
+      { timeoutMs: LONG_TIMEOUT_MS }
+    ),
 
   // Code Execution
   submitExecution: (
@@ -145,17 +225,21 @@ export const api = {
     mode: "run" | "run_code" | "run_extension" | "debug" = "run",
     breakpoints: number[] = []
   ) =>
-    apiFetch<{ job: ExecutionJob }>("/v1/executions", {
-      method: "POST",
-      body: JSON.stringify({
-        project_id: projectId,
-        target_path: targetPath,
-        stdin,
-        mode,
-        breakpoints,
-        files: inlineFiles,
-      }),
-    }),
+    apiFetch<{ job: ExecutionJob }>(
+      "/v1/executions",
+      {
+        method: "POST",
+        body: JSON.stringify({
+          project_id: projectId,
+          target_path: targetPath,
+          stdin,
+          mode,
+          breakpoints,
+          files: inlineFiles,
+        }),
+      },
+      { timeoutMs: LONG_TIMEOUT_MS }
+    ),
   getExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}`),
   cancelExecution: (id: string) => apiFetch<{ job: ExecutionJob }>(`/v1/executions/${id}/cancel`, { method: "POST" }),
   sendExecutionStdin: (id: string, input: string, eof = false) =>
