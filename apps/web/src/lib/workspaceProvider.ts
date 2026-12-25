@@ -95,16 +95,35 @@ export async function sha256Hex(content: string): Promise<string> {
   return sha256Fallback(bytes);
 }
 
-const IGNORED_DIRS = new Set(["node_modules", ".git", ".next", "dist", "build", "target", "__pycache__"]);
+const IGNORED_DIRS = new Set([
+  "node_modules",
+  ".git",
+  ".next",
+  ".turbo",
+  ".cache",
+  "dist",
+  "build",
+  "target",
+  "__pycache__",
+  ".venv",
+  "venv",
+]);
+
+const IGNORED_FILES = new Set([".DS_Store", "Thumbs.db"]);
 
 export interface LocalFolderHandleState {
   dirHandle: FileSystemDirectoryHandle;
   fileHandles: Map<string, FileSystemFileHandle>;
 }
 
+function isProbablyBinaryText(content: string): boolean {
+  return content.includes("\u0000");
+}
+
 export async function pickAndReadLocalFolder(): Promise<{
   folderName: string;
   files: WorkspaceFile[];
+  folders: string[];
   handleState: LocalFolderHandleState;
 }> {
   if (!supportsFileSystemAccess()) {
@@ -118,22 +137,31 @@ export async function pickAndReadLocalFolder(): Promise<{
   const dirHandle = await picker({ mode: "readwrite" });
   const fileHandles = new Map<string, FileSystemFileHandle>();
   const rawEntries: { path: string; content: string }[] = [];
+  const discoveredFolders: string[] = [];
 
   async function walk(dir: FileSystemDirectoryHandle, prefix: string) {
     for await (const [name, handle] of (dir as unknown as {
       entries: () => AsyncIterable<[string, FileSystemHandle]>;
     }).entries()) {
       if (handle.kind === "directory") {
-        if (IGNORED_DIRS.has(name) || name.startsWith(".")) continue;
-        await walk(handle as FileSystemDirectoryHandle, prefix ? `${prefix}/${name}` : name);
+        if (IGNORED_DIRS.has(name)) continue;
+        const folderPath = prefix ? `${prefix}/${name}` : name;
+        discoveredFolders.push(folderPath);
+        await walk(handle as FileSystemDirectoryHandle, folderPath);
       } else if (handle.kind === "file") {
+        if (IGNORED_FILES.has(name)) continue;
         const fh = handle as FileSystemFileHandle;
-        const file = await fh.getFile();
-        if (file.size > 1_000_000) continue; // skip >1MB binaries in editor explorer
-        const path = prefix ? `${prefix}/${name}` : name;
-        const text = await file.text();
-        fileHandles.set(path, fh);
-        rawEntries.push({ path, content: text });
+        try {
+          const file = await fh.getFile();
+          if (file.size > 1_000_000) continue; // skip >1MB binaries in editor explorer
+          const text = await file.text();
+          if (isProbablyBinaryText(text)) continue;
+          const path = prefix ? `${prefix}/${name}` : name;
+          fileHandles.set(path, fh);
+          rawEntries.push({ path, content: text });
+        } catch {
+          // skip unreadable system/locked files cleanly
+        }
       }
     }
   }
@@ -155,9 +183,11 @@ export async function pickAndReadLocalFolder(): Promise<{
   );
 
   files.sort((a, b) => a.path.localeCompare(b.path));
+  discoveredFolders.sort((a, b) => a.localeCompare(b));
   return {
     folderName: dirHandle.name,
     files,
+    folders: discoveredFolders,
     handleState: { dirHandle, fileHandles },
   };
 }
@@ -166,8 +196,10 @@ export async function pickAndReadLocalFolder(): Promise<{
 export async function readFilesFromDirectoryInput(fileList: FileList): Promise<{
   folderName: string;
   files: WorkspaceFile[];
+  folders: string[];
 }> {
   const rawEntries: { path: string; content: string }[] = [];
+  const folderSet = new Set<string>();
   let folderName = "local-folder";
 
   for (const file of Array.from(fileList)) {
@@ -179,11 +211,22 @@ export async function readFilesFromDirectoryInput(fileList: FileList): Promise<{
     const relPath = parts.length > 1 ? parts.slice(1).join("/") : parts[0];
     if (!relPath) continue;
     const segments = relPath.split("/");
-    if (segments.some((seg) => IGNORED_DIRS.has(seg) || seg.startsWith("."))) continue;
-    if (file.size > 1_000_000) continue;
+    const fileName = segments[segments.length - 1];
+    if (IGNORED_FILES.has(fileName)) continue;
+    if (segments.slice(0, -1).some((seg) => IGNORED_DIRS.has(seg))) continue;
 
-    const content = await file.text();
-    rawEntries.push({ path: relPath, content });
+    for (let i = 1; i < segments.length; i++) {
+      folderSet.add(segments.slice(0, i).join("/"));
+    }
+
+    if (file.size > 1_000_000) continue;
+    try {
+      const content = await file.text();
+      if (isProbablyBinaryText(content)) continue;
+      rawEntries.push({ path: relPath, content });
+    } catch {
+      // skip unreadable file
+    }
   }
 
   const allPaths = rawEntries.map((e) => e.path);
@@ -202,7 +245,156 @@ export async function readFilesFromDirectoryInput(fileList: FileList): Promise<{
   );
 
   files.sort((a, b) => a.path.localeCompare(b.path));
-  return { folderName, files };
+  const folders = Array.from(folderSet).sort((a, b) => a.localeCompare(b));
+  return { folderName, files, folders };
+}
+
+type WebkitEntry = {
+  isFile: boolean;
+  isDirectory: boolean;
+  name: string;
+  file?: (cb: (f: File) => void, err?: (e: unknown) => void) => void;
+  createReader?: () => {
+    readEntries: (cb: (entries: WebkitEntry[]) => void, err?: (e: unknown) => void) => void;
+  };
+};
+
+// Recursively read dragged-and-dropped local folders or files using webkitGetAsEntry
+export async function readFilesFromDataTransfer(dataTransfer: DataTransfer): Promise<{
+  folderName: string | null;
+  files: WorkspaceFile[];
+  folders: string[];
+  hasDirectory: boolean;
+}> {
+  const items = Array.from(dataTransfer.items || []);
+  const entries = items
+    .map((item) =>
+      (item as unknown as { webkitGetAsEntry?: () => WebkitEntry | null }).webkitGetAsEntry?.() ?? null
+    )
+    .filter((entry): entry is WebkitEntry => entry !== null);
+
+  const rawEntries: { path: string; content: string }[] = [];
+  const folderSet = new Set<string>();
+  let folderName: string | null = null;
+  let hasDirectory = false;
+
+  const readFileEntry = (entry: WebkitEntry): Promise<File | null> =>
+    new Promise((resolve) => {
+      if (!entry.file) {
+        resolve(null);
+        return;
+      }
+      entry.file(
+        (f) => resolve(f),
+        () => resolve(null)
+      );
+    });
+
+  const readAllDirEntries = (entry: WebkitEntry): Promise<WebkitEntry[]> =>
+    new Promise((resolve) => {
+      const reader = entry.createReader?.();
+      if (!reader) {
+        resolve([]);
+        return;
+      }
+      const collected: WebkitEntry[] = [];
+      const next = () => {
+        reader.readEntries(
+          (batch) => {
+            if (!batch.length) {
+              resolve(collected);
+              return;
+            }
+            collected.push(...batch);
+            next();
+          },
+          () => resolve(collected)
+        );
+      };
+      next();
+    });
+
+  async function walkEntry(entry: WebkitEntry, prefix: string) {
+    if (entry.isDirectory) {
+      if (IGNORED_DIRS.has(entry.name)) return;
+      const folderPath = prefix ? `${prefix}/${entry.name}` : entry.name;
+      folderSet.add(folderPath);
+      const children = await readAllDirEntries(entry);
+      for (const child of children) {
+        await walkEntry(child, folderPath);
+      }
+    } else if (entry.isFile) {
+      if (IGNORED_FILES.has(entry.name)) return;
+      const file = await readFileEntry(entry);
+      if (!file || file.size > 1_000_000) return;
+      try {
+        const text = await file.text();
+        if (isProbablyBinaryText(text)) return;
+        const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+        rawEntries.push({ path, content: text });
+      } catch {
+        // skip unreadable file
+      }
+    }
+  }
+
+  if (entries.length > 0) {
+    if (entries.length === 1 && entries[0].isDirectory) {
+      hasDirectory = true;
+      folderName = entries[0].name;
+      const children = await readAllDirEntries(entries[0]);
+      for (const child of children) {
+        await walkEntry(child, "");
+      }
+    } else {
+      for (const entry of entries) {
+        if (entry.isDirectory) hasDirectory = true;
+        await walkEntry(entry, "");
+      }
+    }
+  } else {
+    for (const file of Array.from(dataTransfer.files || [])) {
+      if (IGNORED_FILES.has(file.name) || file.size > 1_000_000) continue;
+      try {
+        const text = await file.text();
+        if (!isProbablyBinaryText(text)) {
+          rawEntries.push({ path: file.name, content: text });
+        }
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  const allPaths = rawEntries.map((e) => e.path);
+  const files: WorkspaceFile[] = await Promise.all(
+    rawEntries.map(async (entry) => {
+      const det = detectLanguageClient(entry.path, allPaths);
+      return {
+        path: entry.path,
+        detected_language: det.language.language_id,
+        content: entry.content,
+        content_hash: await sha256Hex(entry.content),
+        version: 1,
+        dirty: false,
+      };
+    })
+  );
+
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const folders = Array.from(folderSet).sort((a, b) => a.localeCompare(b));
+  return { folderName, files, folders, hasDirectory };
+}
+
+export async function createLocalFolder(
+  state: LocalFolderHandleState,
+  folderPath: string
+): Promise<void> {
+  const parts = folderPath.split("/").filter(Boolean);
+  let currentDir = state.dirHandle;
+  for (const part of parts) {
+    currentDir = await currentDir.getDirectoryHandle(part, { create: true });
+  }
 }
 
 export async function writeLocalFile(
