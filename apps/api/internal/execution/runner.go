@@ -220,10 +220,20 @@ func (m *Manager) Subscribe(jobID, userID string) ([]StreamEvent, <-chan StreamE
 	return hist, ch, unsub, nil
 }
 
+const (
+	maxJobHistoryEvents = 512
+	completedJobTTL     = 10 * time.Minute
+)
+
 func (aj *activeJob) emit(ev StreamEvent) {
 	aj.mu.Lock()
 	defer aj.mu.Unlock()
-	aj.history = append(aj.history, ev)
+	if len(aj.history) < maxJobHistoryEvents {
+		aj.history = append(aj.history, ev)
+	} else if ev.Type == "done" || ev.Type == "debug" || ev.Type == "error" {
+		// Always retain terminal/debug markers while keeping memory O(1) bounded
+		aj.history[len(aj.history)-1] = ev
+	}
 	for ch := range aj.subscribers {
 		select {
 		case ch <- ev:
@@ -508,6 +518,14 @@ func (m *Manager) finishJob(aj *activeJob, status string, exitCode int, start ti
 
 	_ = m.store.UpdateExecutionJob(jobCopy)
 	aj.emit(StreamEvent{Type: "done", Status: status, Payload: fmt.Sprintf("Finished (%s, exit=%d, %dms)", status, exitCode, dur)})
+
+	// Evict finished job from RAM after TTL so long-running sessions stay low-footprint
+	jobID := jobCopy.ID
+	time.AfterFunc(completedJobTTL, func() {
+		m.mu.Lock()
+		delete(m.jobs, jobID)
+		m.mu.Unlock()
+	})
 }
 
 func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpoints []int, traceFile string) (compileCmd []string, runCmd []string, err error) {
