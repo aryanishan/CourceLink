@@ -443,6 +443,35 @@ function findNearestManifestScope(files: WorkspaceFile[], activeFilePath: string
     : "";
 }
 
+function selectTerminalSyncFiles(files: WorkspaceFile[]): { path: string; content: string }[] {
+  if (files.length <= 24) {
+    return files.map((f) => ({ path: f.path, content: f.content }));
+  }
+  const out: { path: string; content: string }[] = [];
+  const seen = new Set<string>();
+  let bytes = 0;
+  const push = (f: WorkspaceFile) => {
+    if (seen.has(f.path)) return;
+    if (f.content.length > 128 * 1024 && !f.dirty) return;
+    if (bytes + f.content.length > 512 * 1024 && out.length >= 2) return;
+    seen.add(f.path);
+    out.push({ path: f.path, content: f.content });
+    bytes += f.content.length;
+  };
+  // Include modified files + anchor manifests first for verified local resolution & minimal bandwidth
+  for (const f of files) {
+    const base = (f.path.split("/").pop() || f.path).toLowerCase();
+    if (f.dirty || base === "package.json" || base === "go.mod" || base === "readme.md") {
+      push(f);
+    }
+  }
+  for (const f of files) {
+    if (out.length >= 24) break;
+    push(f);
+  }
+  return out;
+}
+
 function selectExecutionContextFiles(
   files: WorkspaceFile[],
   activeFilePath: string,
@@ -1054,6 +1083,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     // Pure directory navigation (cd) uses fast cwd update
     const terminalProjectKey = activeProject?.id || localFolderName || "default";
+    const terminalSyncFiles = selectTerminalSyncFiles(files);
     if (op === "cd" || op === "cd..") {
       try {
         const { result } = await api.execTerminal(
@@ -1061,7 +1091,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           sess.shell,
           sess.cwdRel,
           cmd,
-          files.map((f) => ({ path: f.path, content: f.content }))
+          terminalSyncFiles
         );
         if (result.stdout) appendToActiveTerminal(result.stdout, "output");
         if (result.stderr) appendToActiveTerminal(result.stderr, "error");
@@ -1096,7 +1126,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         sess.shell,
         sess.cwdRel,
         cmd,
-        files.map((f) => ({ path: f.path, content: f.content }))
+        terminalSyncFiles
       );
       set({ activeJobId: job.id });
 
@@ -1254,13 +1284,16 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   openLocalFolderEntries: (folderName, files, folders, handleState = null) => {
+    const isVisibleFile = (p: string) =>
+      !p.startsWith(".") && !p.includes("/.") && !p.split("/").pop()?.startsWith(".");
     const preferred =
-      files.find((f) => !f.path.split("/").pop()?.startsWith("."))?.path ??
+      files.find((f) => !f.path.includes("/") && isVisibleFile(f.path))?.path ??
+      files.find((f) => isVisibleFile(f.path))?.path ??
       files[0]?.path ??
       null;
     const isSql = preferred ? detectLanguageClient(preferred).language.language_id === "sql" : false;
     const activeObj = preferred ? files.find((f) => f.path === preferred) : null;
-    set({
+    set((s) => ({
       activeProject: null,
       workspaceMode: "local",
       localFolderName: folderName,
@@ -1270,10 +1303,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       openTabs: preferred ? [preferred] : [],
       activeFilePath: preferred,
       activeMode: isSql ? "sql" : "code",
-      sqlContent: isSql && activeObj ? activeObj.content : get().sqlContent,
+      sqlContent: isSql && activeObj ? activeObj.content : s.sqlContent,
       saveStatus: "saved",
       syncConflicts: [],
-    });
+      terminalSessions: s.terminalSessions.map((t) => ({ ...t, cwdRel: "" })),
+    }));
     void saveRecoverySnapshot(folderName, files);
   },
 
