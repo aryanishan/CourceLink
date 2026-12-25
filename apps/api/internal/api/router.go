@@ -1,11 +1,14 @@
 package api
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
+	"sync"
 	"time"
 
 	"courcelink/api/internal/auth"
@@ -109,7 +112,54 @@ func (s *Server) Handler() http.Handler {
 
 	mux.Handle("/v1/", s.auth.Middleware(prot))
 
-	return s.corsMiddleware(mux)
+	return s.corsMiddleware(gzipMiddleware(mux))
+}
+
+var gzipPool = sync.Pool{
+	New: func() interface{} {
+		w, _ := gzip.NewWriterLevel(io.Discard, gzip.BestSpeed)
+		return w
+	},
+}
+
+type gzipResponseWriter struct {
+	http.ResponseWriter
+	gw *gzip.Writer
+}
+
+func (g *gzipResponseWriter) Write(p []byte) (int, error) {
+	return g.gw.Write(p)
+}
+
+func (g *gzipResponseWriter) Flush() {
+	_ = g.gw.Flush()
+	if f, ok := g.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+func gzipMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodHead ||
+			r.Method == http.MethodOptions ||
+			strings.HasSuffix(r.URL.Path, "/stream") ||
+			!strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		gw := gzipPool.Get().(*gzip.Writer)
+		gw.Reset(w)
+		defer func() {
+			_ = gw.Close()
+			gzipPool.Put(gw)
+		}()
+
+		w.Header().Set("Content-Encoding", "gzip")
+		w.Header().Add("Vary", "Accept-Encoding")
+		w.Header().Del("Content-Length")
+		next.ServeHTTP(&gzipResponseWriter{ResponseWriter: w, gw: gw}, r)
+	})
 }
 
 func (s *Server) corsMiddleware(next http.Handler) http.Handler {
@@ -159,6 +209,7 @@ func (s *Server) handleMetrics(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListLanguages(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=300")
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"registry_version": registry.RegistryVersion,
 		"languages":        registry.Specs,
@@ -180,12 +231,14 @@ func (s *Server) handleDetectLanguage(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleListSQLEngines(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=300")
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"engines": s.sqlMgr.ListEngines(),
 	})
 }
 
 func (s *Server) handleListDatasets(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Cache-Control", "public, max-age=300")
 	out := make([]challenges.DatasetDefinition, len(challenges.Datasets))
 	copy(out, challenges.Datasets)
 	writeJSON(w, http.StatusOK, map[string]interface{}{
