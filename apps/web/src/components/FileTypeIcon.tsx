@@ -9,15 +9,63 @@ import {
   FileText,
   Globe,
   Hash,
+  Settings2,
   Terminal,
 } from "lucide-react";
 
-// Crisp graphic file icons per language/extension (no raw ".ext" text pills)
+// Crisp graphic file icons matching VS Code Explorer conventions
 export function FileTypeIcon({ filename, className = "" }: { filename: string; className?: string }) {
-  const clean = filename.trim().toLowerCase();
-  const ext = clean.includes(".") ? clean.split(".").pop() || "" : "";
+  const baseName = (filename.split("/").pop() || filename).trim().toLowerCase();
+  const ext = baseName.includes(".") ? baseName.split(".").pop() || "" : "";
+
+  // Special config / dotfile / project filenames
+  if (baseName === ".gitignore" || baseName === ".gitattributes" || baseName === ".gitmodules") {
+    return (
+      <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
+        <path
+          fill="#F1502F"
+          d="M21.62 11.11 12.89 2.38a1.29 1.29 0 0 0-1.82 0L9.25 4.2l2.31 2.31a1.53 1.53 0 0 1 1.94 1.95l2.22 2.22a1.54 1.54 0 1 1-.92.87l-2.08-2.08v5.47a1.54 1.54 0 1 1-1.27-.04V9.34a1.54 1.54 0 0 1-.84-2.02L8.35 5.06 2.38 11.03a1.29 1.29 0 0 0 0 1.82l8.73 8.73a1.29 1.29 0 0 0 1.82 0l8.69-8.65a1.29 1.29 0 0 0 0-1.82Z"
+        />
+      </svg>
+    );
+  }
+
+  if (
+    baseName.startsWith("docker-compose") ||
+    baseName === "dockerfile" ||
+    baseName.endsWith(".dockerfile") ||
+    baseName === ".dockerignore"
+  ) {
+    return (
+      <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
+        <path
+          fill="#2496ED"
+          d="M13.98 11.08h2.12v-2.1h-2.12v2.1Zm-2.9 0h2.12v-2.1h-2.12v2.1Zm-2.96 0h2.12v-2.1H8.12v2.1Zm-2.92 0h2.12v-2.1H5.2v2.1Zm0-2.9h2.12v-2.1H5.2v2.1Zm2.92 0h2.12v-2.1H8.12v2.1Zm2.96 0h2.12v-2.1h-2.12v2.1Zm0-2.9h2.12v-2.1h-2.12v2.1Zm10.7 6.08c-.48-.32-1.58-.43-2.42-.26-.12-.86-.63-1.61-1.48-2.25l-.31-.2-.21.3c-.4.58-.53 1.54-.41 2.25.07.43.25.87.52 1.2-.36.2-.84.33-1.45.34H2.32l-.06.35c-.18 1.07-.03 4.38 2.41 6.32 1.38 1.1 3.31 1.68 5.56 1.68 5.29 0 9.19-2.44 10.97-6.86.72.01 2.25.01 3.04-1.51.05-.09.16-.36.21-.48l-.67-.88Z"
+        />
+      </svg>
+    );
+  }
+
+  if (baseName.startsWith(".env")) {
+    return <Settings2 className={`w-4 h-4 shrink-0 text-[#9BA3C0] ${className}`} />;
+  }
 
   switch (ext) {
+    case "md":
+    case "mdx":
+      return (
+        <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
+          <path
+            fill="#6FA8FF"
+            d="M3 6.5h2.2l2.3 3.2 2.3-3.2H12v11h-2.1V9.9L7.5 13.1 5.1 9.9v7.6H3v-11Zm14.8 0h2.1v6.2h2.6l-3.65 4.8-3.65-4.8h2.6V6.5Z"
+          />
+        </svg>
+      );
+
+    case "yml":
+    case "yaml":
+      return <Settings2 className={`w-4 h-4 shrink-0 text-[#B79CFF] ${className}`} />;
+
     case "py":
     case "pyw":
       return (
@@ -28,7 +76,7 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
           />
           <path
             fill="#FFD43B"
-            d="M12.1 22c4.1 0 3.8-1.8 3.8-1.8l-.01-1.86h-3.88v-.56h5.42S20 18.07 20 14.3c0-3.77-2.25-3.63-2.25-3.63h-1.34v1.75s.07 2.25-2.21 2.25h-3.81s-2.14-.03-2.14 2.07v3.49S7.93 22 12.1 22Zm2.12-1.13a.72.72 0 1 1 0-1.44.72.72 0 0 1 0 1.44Z"
+            d="M12.1 22c4.1 0 3.8-1.8 3.8-1.8l-.01-1.86h-3.88v-.56h5.42S20 18.07 20 14.3c0-3.77-2.25-3.63-2.25-3.63h-1.34v1.75s.07 2.25-2.21 2.25h-3.81s-2.14-.03-2.14 2.07v3.49S7.93 22 12.1 22Zm2.12-1.13a.72.72 0 1 1 0-1.44.72.72 0 0 1 0-1.44Z"
           />
         </svg>
       );
@@ -74,6 +122,7 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
     case "js":
     case "mjs":
     case "cjs":
+    case "jsx":
       return (
         <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
           <rect x="3" y="3" width="18" height="18" rx="3" fill="#F0DB6A" />
@@ -101,9 +150,12 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
       return <Globe className={`w-4 h-4 shrink-0 text-[#FF8F7D] ${className}`} />;
 
     case "css":
+    case "scss":
+    case "sass":
       return <Hash className={`w-4 h-4 shrink-0 text-[#6FA8FF] ${className}`} />;
 
     case "json":
+    case "jsonc":
       return <Braces className={`w-4 h-4 shrink-0 text-[#F0DB6A] ${className}`} />;
 
     case "csv":
@@ -124,4 +176,69 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
     default:
       return <FileText className={`w-4 h-4 shrink-0 text-[#8b949e] ${className}`} />;
   }
+}
+
+// VS Code-style outline/accent folder icons
+export function FolderTypeIcon({
+  name,
+  isOpen = false,
+  className = "",
+}: {
+  name: string;
+  isOpen?: boolean;
+  className?: string;
+}) {
+  const clean = name.trim().toLowerCase();
+
+  let badgeColor: string | null = null;
+  let badgeKind: "grid" | "dot" | null = null;
+  if (clean === "apps" || clean === "packages" || clean === "modules") {
+    badgeColor = "#FF7A8A";
+    badgeKind = "grid";
+  } else if (clean === "api" || clean === "server" || clean === "backend") {
+    badgeColor = "#FF7A8A";
+    badgeKind = "dot";
+  } else if (clean === "web" || clean === "client" || clean === "frontend") {
+    badgeColor = "#6FA8FF";
+    badgeKind = "dot";
+  } else if (clean === "src" || clean === "lib" || clean === "components") {
+    badgeColor = "#F2B441";
+    badgeKind = "dot";
+  } else if (clean === "infra" || clean === "docker" || clean === "deploy") {
+    badgeColor = "#4FD1B8";
+    badgeKind = "dot";
+  }
+
+  return (
+    <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
+      {isOpen ? (
+        <path
+          fill="none"
+          stroke={badgeColor || "#9BA3C0"}
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+          d="M3.5 7.5a2 2 0 0 1 2-2h4l1.8 2H18.5a2 2 0 0 1 2 2v1.2H7.2a1.8 1.8 0 0 0-1.7 1.2L3.5 18.2V7.5Zm2 10.7 1.9-5.8h13.1l-1.9 5.8a1.5 1.5 0 0 1-1.4 1H5.5Z"
+        />
+      ) : (
+        <path
+          fill="none"
+          stroke="#9BA3C0"
+          strokeWidth="1.75"
+          strokeLinejoin="round"
+          d="M3.5 7a2 2 0 0 1 2-2h4l1.8 2H18.5a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2V7Z"
+        />
+      )}
+      {badgeKind === "grid" && badgeColor && (
+        <g fill={badgeColor}>
+          <rect x="13" y="11" width="2.4" height="2.4" rx="0.5" />
+          <rect x="16.4" y="11" width="2.4" height="2.4" rx="0.5" />
+          <rect x="13" y="14.4" width="2.4" height="2.4" rx="0.5" />
+          <rect x="16.4" y="14.4" width="2.4" height="2.4" rx="0.5" />
+        </g>
+      )}
+      {badgeKind === "dot" && badgeColor && !isOpen && (
+        <circle cx="17.2" cy="15.2" r="2.6" fill={badgeColor} />
+      )}
+    </svg>
+  );
 }
