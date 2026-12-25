@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { ArrowRight, Bug, CheckCircle2, Code2, Shield, Star, Terminal, X } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { CourceLinkLogo } from "@/components/CourceLinkLogo";
+import { HomeFeatureVideo } from "@/components/HomeFeatureVideo";
 import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
 import {
   getExtColor,
@@ -288,6 +289,9 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
                     </div>
                   ))}
                 </div>
+
+                {/* Inline Overview Video Player (VS Code Docs Style) */}
+                <HomeFeatureVideo />
               </section>
 
               {/* 2. Supported Languages & Runtimes */}
