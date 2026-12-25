@@ -18,24 +18,27 @@ import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { type ActivityView, useIdeStore } from "@/store/useIdeStore";
 
 export function ActivityBar() {
-  const {
-    activityView,
-    sidebarOpen,
-    setActivityView,
-    breakpoints,
-    files,
-    activeFilePath,
-    setActiveScreen,
-    setCommandPaletteOpen,
-    setSettingsOpen,
-    setActiveIdeModal,
-    editorSettings,
-    updateSettings,
-    syncWithCloud,
-    activeProject,
-    workspaceMode,
-    setIdeNotice,
-  } = useIdeStore();
+  const activityView = useIdeStore((s) => s.activityView);
+  const sidebarOpen = useIdeStore((s) => s.sidebarOpen);
+  const setActivityView = useIdeStore((s) => s.setActivityView);
+  const setActiveScreen = useIdeStore((s) => s.setActiveScreen);
+  const setCommandPaletteOpen = useIdeStore((s) => s.setCommandPaletteOpen);
+  const setSettingsOpen = useIdeStore((s) => s.setSettingsOpen);
+  const setActiveIdeModal = useIdeStore((s) => s.setActiveIdeModal);
+  const editorSettings = useIdeStore((s) => s.editorSettings);
+  const updateSettings = useIdeStore((s) => s.updateSettings);
+  const syncWithCloud = useIdeStore((s) => s.syncWithCloud);
+  const activeProject = useIdeStore((s) => s.activeProject);
+  const workspaceMode = useIdeStore((s) => s.workspaceMode);
+  const setIdeNotice = useIdeStore((s) => s.setIdeNotice);
+  const bpCount = useIdeStore((s) =>
+    s.activeFilePath ? s.breakpoints[s.activeFilePath]?.length ?? 0 : 0
+  );
+  const dirtyCount = useIdeStore((s) => {
+    let cnt = 0;
+    for (const f of s.files) if (f.dirty) cnt++;
+    return cnt;
+  });
 
   const [manageOpen, setManageOpen] = useState(false);
   const [subMenu, setSubMenu] = useState<"themes" | "density" | null>(null);
@@ -51,9 +54,6 @@ export function ActivityBar() {
     document.addEventListener("mousedown", onDocDown);
     return () => document.removeEventListener("mousedown", onDocDown);
   }, []);
-
-  const bpCount = activeFilePath ? (breakpoints[activeFilePath]?.length ?? 0) : 0;
-  const dirtyCount = files.filter((f) => f.dirty).length;
 
   const items: { id: ActivityView; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "explorer", label: "Explorer (Ctrl+Shift+E)", icon: <Files className="w-[20px] h-[20px] stroke-[1.6]" /> },
