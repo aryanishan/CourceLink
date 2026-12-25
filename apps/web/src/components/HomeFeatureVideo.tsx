@@ -232,6 +232,7 @@ export function HomeFeatureVideo() {
         <video
           ref={videoRef}
           src="/videos/courcelink-overview.mp4"
+          poster="/videos/courcelink-thumbnail.jpg"
           preload={preloadMode}
           playsInline
           onClick={() => void togglePlay()}
@@ -260,22 +261,32 @@ export function HomeFeatureVideo() {
           className="w-full h-full object-contain bg-black cursor-pointer"
         />
 
+        {/* Crisp Custom Thumbnail Cover before Playback Starts */}
+        {!hasStarted && (
+          <img
+            src="/videos/courcelink-thumbnail.jpg"
+            alt="CourceLink — Code in your browser, 60-second tour"
+            onClick={() => void togglePlay()}
+            className="absolute inset-0 w-full h-full object-cover cursor-pointer"
+          />
+        )}
+
         {/* Center Play Overlay before first play or while paused */}
         {(!playing || !hasStarted) && (
           <button
             type="button"
             onClick={() => void togglePlay()}
             aria-label="Play CourceLink overview video"
-            className="absolute inset-0 m-auto w-16 h-16 rounded-full bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] flex items-center justify-center shadow-2xl transition-transform hover:scale-105"
+            className="absolute inset-0 z-10 m-auto w-16 h-16 rounded-full bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] flex items-center justify-center shadow-[0_0_30px_rgba(242,180,65,0.45)] ring-4 ring-black/40 transition-transform hover:scale-105"
           >
             <Play className="w-7 h-7 fill-current ml-0.5" />
           </button>
         )}
 
-        {/* Top Title Strip in Fullscreen or Idle */}
+        {/* Top Title Strip during playback */}
         <div
           className={`pointer-events-none absolute top-0 left-0 right-0 px-4 py-3 bg-gradient-to-b from-black/75 to-transparent flex items-center justify-between transition-opacity duration-200 ${
-            controlsVisible || !playing ? "opacity-100" : "opacity-0"
+            hasStarted && (controlsVisible || !playing) ? "opacity-100" : "opacity-0"
           }`}
         >
           <span className="text-[12.5px] font-medium text-[#f0f2f5] bg-black/50 px-2.5 py-1 rounded-[5px] border border-[#232834]/80">
@@ -290,7 +301,7 @@ export function HomeFeatureVideo() {
 
         {/* Bottom Custom Control Bar */}
         <div
-          className={`absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/95 via-black/80 to-transparent pt-6 pb-2.5 px-3.5 transition-opacity duration-200 ${
+          className={`absolute bottom-0 left-0 right-0 z-20 bg-gradient-to-t from-black/95 via-black/80 to-transparent pt-6 pb-2.5 px-3.5 transition-opacity duration-200 ${
             controlsVisible || !playing || settingsOpen ? "opacity-100" : "opacity-0 pointer-events-none"
           }`}
         >
