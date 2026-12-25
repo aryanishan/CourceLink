@@ -404,6 +404,60 @@ let pgliteSingleton: PGliteBrowserEngine | null = null;
 let duckdbSingleton: DuckDBBrowserEngine | null = null;
 let activeEventSource: EventSource | null = null;
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
+let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+
+const MAX_OUTPUT_CHARS = 120_000;
+const MAX_INLINE_UPLOAD_BYTES = 512 * 1024;
+const PROJECT_MANIFEST_NAMES = new Set([
+  "package.json",
+  "requirements.txt",
+  "pyproject.toml",
+  "go.mod",
+  "go.sum",
+  "cargo.toml",
+  "pom.xml",
+  "makefile",
+  "tsconfig.json",
+  "cmakelists.txt",
+]);
+
+function appendBoundedOutput(prev: string, chunk: string): string {
+  const combined = prev + chunk;
+  if (combined.length <= MAX_OUTPUT_CHARS) return combined;
+  return "[...earlier output truncated to preserve memory...]\n" + combined.slice(-MAX_OUTPUT_CHARS);
+}
+
+function selectExecutionContextFiles(
+  files: WorkspaceFile[],
+  activeFilePath: string,
+  execTargetPath: string
+): { path: string; content: string }[] {
+  const targetDir = activeFilePath.includes("/")
+    ? activeFilePath.slice(0, activeFilePath.lastIndexOf("/") + 1)
+    : "";
+  const out: { path: string; content: string }[] = [];
+  let usedBytes = 0;
+
+  // Pass 1: always include the active execution target
+  const active = files.find((f) => f.path === activeFilePath);
+  if (active) {
+    out.push({ path: execTargetPath, content: active.content });
+    usedBytes += active.content.length;
+  }
+
+  // Pass 2: include same-directory files and manifests within upload budget (O(N))
+  for (const f of files) {
+    if (f.path === activeFilePath) continue;
+    const base = (f.path.split("/").pop() || f.path).toLowerCase();
+    const inSameDir = targetDir ? f.path.startsWith(targetDir) : !f.path.includes("/");
+    if (!inSameDir && !PROJECT_MANIFEST_NAMES.has(base)) continue;
+    if (usedBytes + f.content.length > MAX_INLINE_UPLOAD_BYTES) continue;
+    out.push({ path: f.path, content: f.content });
+    usedBytes += f.content.length;
+  }
+
+  return out;
+}
 
 export const useIdeStore = create<IdeState>((set, get) => ({
   user: null,
@@ -1513,12 +1567,21 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   updateFileContent: (path, content) => {
-    set((s) => ({
-      files: s.files.map((f) => (f.path === path ? { ...f, content, dirty: true } : f)),
-      saveStatus: "unsaved",
-    }));
-    const projId = get().activeProject?.id || get().localFolderName || "local";
-    void saveRecoverySnapshot(projId, get().files);
+    set((s) => {
+      const idx = s.files.findIndex((f) => f.path === path);
+      if (idx === -1 || s.files[idx].content === content) return {};
+      const nextFiles = s.files.slice();
+      nextFiles[idx] = { ...s.files[idx], content, dirty: true };
+      return { files: nextFiles, saveStatus: "unsaved" };
+    });
+
+    // Debounce IndexedDB crash-recovery writes so typing never thrashes disk or CPU
+    if (snapshotTimer) clearTimeout(snapshotTimer);
+    snapshotTimer = setTimeout(() => {
+      const st = get();
+      const projId = st.activeProject?.id || st.localFolderName || "local";
+      void saveRecoverySnapshot(projId, st.files);
+    }, 2500);
 
     // Debounced autosave (1.2s) only when Auto Save is enabled
     if (autosaveTimer) clearTimeout(autosaveTimer);
@@ -1788,9 +1851,9 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           if (ev.type === "status") {
             set({ execStatus: ev.status || "debugging" });
           } else if (ev.type === "stdout") {
-            set((s) => ({ stdout: s.stdout + ev.payload }));
+            set((s) => ({ stdout: appendBoundedOutput(s.stdout, ev.payload) }));
           } else if (ev.type === "stderr") {
-            set((s) => ({ stderr: s.stderr + ev.payload }));
+            set((s) => ({ stderr: appendBoundedOutput(s.stderr, ev.payload) }));
           } else if (ev.type === "debug") {
             try {
               const parsed = JSON.parse(ev.payload) as { steps?: DebugStep[]; event?: string };
@@ -2077,12 +2140,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     });
 
     try {
-      // Always send current editor buffers so execution reflects exact code written in the editor
-      const inlineFiles = files.map((f) =>
-        f.path === activeFilePath && execTargetPath !== activeFilePath
-          ? { path: execTargetPath, content: f.content }
-          : { path: f.path, content: f.content }
-      );
+      const inlineFiles = selectExecutionContextFiles(files, activeFilePath, execTargetPath);
       const { job } = await api.submitExecution(
         activeProject?.id || "local",
         execTargetPath,
@@ -2101,10 +2159,10 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           if (ev.type === "status") {
             set({ execStatus: ev.status || "running" });
           } else if (ev.type === "stdout") {
-            set((s) => ({ stdout: s.stdout + ev.payload }));
+            set((s) => ({ stdout: appendBoundedOutput(s.stdout, ev.payload) }));
             get().appendToActiveTerminal(ev.payload, "output");
           } else if (ev.type === "stderr") {
-            set((s) => ({ stderr: s.stderr + ev.payload }));
+            set((s) => ({ stderr: appendBoundedOutput(s.stderr, ev.payload) }));
             get().appendToActiveTerminal(ev.payload, "error");
           } else if (ev.type === "done") {
             const msMatch = /(\d+)ms/.exec(ev.payload);
