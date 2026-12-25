@@ -380,7 +380,14 @@ export function CodeEditorPane() {
                 value={newTabFilename}
                 onChange={(e) => setNewTabFilename(e.target.value)}
                 onBlur={() => {
-                  if (!newTabFilename.trim()) setAddingTabFile(false);
+                  setAddingTabFile(false);
+                  setNewTabFilename("");
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === "Escape") {
+                    setAddingTabFile(false);
+                    setNewTabFilename("");
+                  }
                 }}
                 placeholder="name.ext"
                 className="w-28 px-2 py-1 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
