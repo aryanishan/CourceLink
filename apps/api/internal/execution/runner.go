@@ -221,8 +221,9 @@ func (m *Manager) Subscribe(jobID, userID string) ([]StreamEvent, <-chan StreamE
 }
 
 const (
-	maxJobHistoryEvents = 512
-	completedJobTTL     = 10 * time.Minute
+	maxJobHistoryEvents    = 512
+	completedJobTTL        = 10 * time.Minute
+	terminalSessionTimeout = 30 * time.Minute
 )
 
 func (aj *activeJob) emit(ev StreamEvent) {
@@ -714,6 +715,10 @@ func findFirstBinary(candidates ...string) string {
 
 // sandboxedEnv strips control-plane secrets while preserving OS & compiler toolchain environment vars.
 func sandboxedEnv(workDir string) []string {
+	return sandboxedEnvWithBins(workDir, workDir)
+}
+
+func sandboxedEnvWithBins(workDir, cwdDir string) []string {
 	blocked := map[string]bool{
 		"JWT_SECRET":        true,
 		"CONTROL_DB_DSN":    true,
@@ -754,13 +759,42 @@ func sandboxedEnv(workDir string) []string {
 		env = append(env, entry)
 	}
 
-	// Augment PATH with any existing standard toolchain directories missing from inherited PATH
+	// Prepend workspace node_modules/.bin and .venv/Scripts if present, then toolchain dirs
 	sep := string(os.PathListSeparator)
+	var prepend []string
+	for _, baseDir := range []string{cwdDir, workDir} {
+		if baseDir == "" {
+			continue
+		}
+		for _, sub := range []string{
+			filepath.Join(baseDir, "node_modules", ".bin"),
+			filepath.Join(baseDir, ".venv", "Scripts"),
+			filepath.Join(baseDir, ".venv", "bin"),
+		} {
+			if info, err := os.Stat(sub); err == nil && info.IsDir() {
+				prepend = append(prepend, sub)
+			}
+		}
+	}
+
 	pathParts := strings.Split(currentPath, sep)
-	pathSeen := make(map[string]bool, len(pathParts))
+	pathSeen := make(map[string]bool, len(pathParts)+len(prepend)+8)
+	var finalParts []string
+	for _, p := range prepend {
+		norm := strings.ToLower(filepath.Clean(p))
+		if !pathSeen[norm] {
+			pathSeen[norm] = true
+			finalParts = append(finalParts, p)
+		}
+	}
 	for _, p := range pathParts {
-		if p != "" {
-			pathSeen[strings.ToLower(filepath.Clean(p))] = true
+		if p == "" {
+			continue
+		}
+		norm := strings.ToLower(filepath.Clean(p))
+		if !pathSeen[norm] {
+			pathSeen[norm] = true
+			finalParts = append(finalParts, p)
 		}
 	}
 	for _, extra := range extraToolchainDirs() {
@@ -768,16 +802,12 @@ func sandboxedEnv(workDir string) []string {
 			norm := strings.ToLower(filepath.Clean(extra))
 			if !pathSeen[norm] {
 				pathSeen[norm] = true
-				if currentPath != "" {
-					currentPath += sep + extra
-				} else {
-					currentPath = extra
-				}
+				finalParts = append(finalParts, extra)
 			}
 		}
 	}
-	if hasPathKey || currentPath != "" {
-		env = append(env, "PATH="+currentPath)
+	if hasPathKey || len(finalParts) > 0 {
+		env = append(env, "PATH="+strings.Join(finalParts, sep))
 	}
 
 	if os.PathSeparator == '\\' {
@@ -872,6 +902,149 @@ func safeDirSegment(raw string) string {
 	return res
 }
 
+func hostCandidateBases() []string {
+	seen := map[string]bool{}
+	var bases []string
+	add := func(p string) {
+		if p == "" {
+			return
+		}
+		clean := filepath.Clean(p)
+		key := strings.ToLower(clean)
+		if seen[key] {
+			return
+		}
+		if info, err := os.Stat(clean); err == nil && info.IsDir() {
+			seen[key] = true
+			bases = append(bases, clean)
+		}
+	}
+
+	if cwd, err := os.Getwd(); err == nil {
+		cur := cwd
+		for i := 0; i < 4; i++ {
+			add(cur)
+			parent := filepath.Dir(cur)
+			if parent == cur {
+				break
+			}
+			cur = parent
+		}
+	}
+	if up := os.Getenv("USERPROFILE"); up != "" {
+		add(up)
+		add(filepath.Join(up, "Desktop"))
+		add(filepath.Join(up, "Documents"))
+		add(filepath.Join(up, "Downloads"))
+		add(filepath.Join(up, "Projects"))
+	}
+	if home, err := os.UserHomeDir(); err == nil {
+		add(home)
+		add(filepath.Join(home, "Desktop"))
+		add(filepath.Join(home, "Documents"))
+		add(filepath.Join(home, "Projects"))
+	}
+	return bases
+}
+
+func directoryMatchesWorkspaceAnchors(dir string, files []models.ProjectFile) bool {
+	if len(files) == 0 {
+		return false
+	}
+	var anchors []models.ProjectFile
+	// Prefer well-known manifest/root files first for quick exact content verification
+	for _, f := range files {
+		if len(f.Content) == 0 || len(f.Content) > 128*1024 {
+			continue
+		}
+		base := strings.ToLower(filepath.Base(f.Path))
+		if base == "package.json" || base == "go.mod" || base == "readme.md" || base == "pyproject.toml" {
+			anchors = append(anchors, f)
+			if len(anchors) >= 2 {
+				break
+			}
+		}
+	}
+	if len(anchors) == 0 {
+		for _, f := range files {
+			if len(f.Content) > 0 && len(f.Content) <= 128*1024 {
+				anchors = append(anchors, f)
+				if len(anchors) >= 2 {
+					break
+				}
+			}
+		}
+	}
+	if len(anchors) == 0 {
+		return false
+	}
+
+	matched := 0
+	for _, a := range anchors {
+		clean, err := store.SanitizeRelPath(a.Path)
+		if err != nil {
+			continue
+		}
+		diskBytes, err := os.ReadFile(filepath.Join(dir, filepath.FromSlash(clean)))
+		if err != nil {
+			return false
+		}
+		normDisk := bytes.ReplaceAll(diskBytes, []byte("\r\n"), []byte("\n"))
+		normClient := bytes.ReplaceAll([]byte(a.Content), []byte("\r\n"), []byte("\n"))
+		if bytes.Equal(normDisk, normClient) {
+			matched++
+		} else {
+			return false
+		}
+	}
+	return matched > 0
+}
+
+func (m *Manager) resolveTerminalWorkspaceRoot(req TerminalRequest) (string, bool, error) {
+	projRaw := strings.TrimSpace(req.ProjectID)
+	if projRaw != "" && !strings.ContainsAny(projRaw, `/\:`) && projRaw != "." && projRaw != ".." && len(req.Files) > 0 {
+		for _, base := range hostCandidateBases() {
+			cand := filepath.Join(base, projRaw)
+			if filepath.Base(base) == projRaw && directoryMatchesWorkspaceAnchors(base, req.Files) {
+				return base, true, nil
+			}
+			if info, err := os.Stat(cand); err == nil && info.IsDir() && directoryMatchesWorkspaceAnchors(cand, req.Files) {
+				return cand, true, nil
+			}
+		}
+	}
+
+	rootDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "terminal_workspaces", safeDirSegment(req.UserID), safeDirSegment(req.ProjectID))
+	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+		return "", false, err
+	}
+	return rootDir, false, nil
+}
+
+func syncWorkspaceFiles(rootDir string, files []models.ProjectFile, verifiedLocal bool) {
+	rootClean := filepath.Clean(rootDir)
+	for _, f := range files {
+		clean, err := store.SanitizeRelPath(f.Path)
+		if err != nil {
+			continue
+		}
+		dest := filepath.Join(rootDir, filepath.FromSlash(clean))
+		if !strings.HasPrefix(filepath.Clean(dest), rootClean) {
+			continue
+		}
+		if verifiedLocal {
+			// On verified real local folders, preserve disk files unless modified in the editor
+			if existing, rErr := os.ReadFile(dest); rErr == nil {
+				if bytes.Equal(bytes.ReplaceAll(existing, []byte("\r\n"), []byte("\n")), bytes.ReplaceAll([]byte(f.Content), []byte("\r\n"), []byte("\n"))) {
+					continue
+				}
+			}
+		}
+		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
+		_ = os.WriteFile(dest, []byte(f.Content), 0o644)
+	}
+}
+
 // SubmitTerminalCommand starts an interactive streaming shell job in the user's workspace directory
 // supporting real-time SSE output and interactive stdin via WriteStdin.
 func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJob, error) {
@@ -880,23 +1053,11 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 		return models.ExecutionJob{}, errors.New("empty command")
 	}
 
-	rootDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "terminal_workspaces", safeDirSegment(req.UserID), safeDirSegment(req.ProjectID))
-	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+	rootDir, verifiedLocal, err := m.resolveTerminalWorkspaceRoot(req)
+	if err != nil {
 		return models.ExecutionJob{}, err
 	}
-
-	for _, f := range req.Files {
-		clean, err := store.SanitizeRelPath(f.Path)
-		if err != nil {
-			continue
-		}
-		dest := filepath.Join(rootDir, filepath.FromSlash(clean))
-		if !strings.HasPrefix(filepath.Clean(dest), filepath.Clean(rootDir)) {
-			continue
-		}
-		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
-		_ = os.WriteFile(dest, []byte(f.Content), 0o644)
-	}
+	syncWorkspaceFiles(rootDir, req.Files, verifiedLocal)
 
 	cleanCwd := ""
 	if strings.TrimSpace(req.CwdRel) != "" {
@@ -935,7 +1096,7 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 		CreatedAt:       now,
 	}
 
-	ctx, cancel := context.WithTimeout(context.Background(), m.cfg.ExecTimeout)
+	ctx, cancel := context.WithTimeout(context.Background(), terminalSessionTimeout)
 	aj := &activeJob{
 		job:         job,
 		cancel:      cancel,
@@ -971,7 +1132,7 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 			cmd = exec.CommandContext(ctx, "sh", "-c", cmdText)
 		}
 		cmd.Dir = workCwd
-		cmd.Env = sandboxedEnv(rootDir)
+		cmd.Env = sandboxedEnvWithBins(rootDir, workCwd)
 
 		stdinPipe, pErr := cmd.StdinPipe()
 		stdoutPipe, oErr := cmd.StdoutPipe()
@@ -1042,24 +1203,11 @@ func (m *Manager) RunTerminalCommand(ctx context.Context, req TerminalRequest) (
 		return TerminalResult{CwdRel: req.CwdRel}, nil
 	}
 
-	rootDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "terminal_workspaces", safeDirSegment(req.UserID), safeDirSegment(req.ProjectID))
-	if err := os.MkdirAll(rootDir, 0o755); err != nil {
+	rootDir, verifiedLocal, err := m.resolveTerminalWorkspaceRoot(req)
+	if err != nil {
 		return TerminalResult{}, err
 	}
-
-	// Stage current editor buffers cleanly inside terminal workspace root
-	for _, f := range req.Files {
-		clean, err := store.SanitizeRelPath(f.Path)
-		if err != nil {
-			continue
-		}
-		dest := filepath.Join(rootDir, filepath.FromSlash(clean))
-		if !strings.HasPrefix(filepath.Clean(dest), filepath.Clean(rootDir)) {
-			continue
-		}
-		_ = os.MkdirAll(filepath.Dir(dest), 0o755)
-		_ = os.WriteFile(dest, []byte(f.Content), 0o644)
-	}
+	syncWorkspaceFiles(rootDir, req.Files, verifiedLocal)
 
 	cleanCwd := ""
 	if strings.TrimSpace(req.CwdRel) != "" {
@@ -1131,7 +1279,7 @@ func (m *Manager) RunTerminalCommand(ctx context.Context, req TerminalRequest) (
 	}
 
 	cmd.Dir = workCwd
-	cmd.Env = sandboxedEnv(rootDir)
+	cmd.Env = sandboxedEnvWithBins(rootDir, workCwd)
 	var outBuf, errBuf bytes.Buffer
 	cmd.Stdout = &limitedWriter{buf: &outBuf, max: m.cfg.ExecMaxOutputBytes}
 	cmd.Stderr = &limitedWriter{buf: &errBuf, max: m.cfg.ExecMaxOutputBytes}
