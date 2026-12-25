@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
   Award,
@@ -18,6 +18,7 @@ import {
 } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
+import { ScrollProgressBar } from "@/components/ScrollProgressBar";
 import {
   buildSampleHeatmap,
   getExtColor,
@@ -48,6 +49,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   const [useSamplePreview, setUseSamplePreview] = useState(false);
   const [activityFilter, setActivityFilter] = useState<"all" | "passed" | "failed">("all");
   const [hoveredDay, setHoveredDay] = useState<{ date: string; count: number } | null>(null);
+  const profileScrollRef = useRef<HTMLElement>(null);
 
   const isBrandNewUser =
     !useSamplePreview &&
@@ -167,7 +169,10 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     <div className="h-screen w-screen flex bg-[#0a0c10] text-[#f0f2f5] overflow-hidden">
       <AppSidebar onOpenAuthModal={onOpenAuthModal} />
 
-      <main className="flex-1 overflow-y-auto px-5 md:px-10 py-8 pt-20 md:pt-8">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0 pt-[52px] md:pt-0">
+        <ScrollProgressBar containerRef={profileScrollRef} />
+
+        <main ref={profileScrollRef} className="flex-1 overflow-y-auto px-5 md:px-10 py-8">
         <div className="max-w-[1160px] mx-auto space-y-6">
           {/* 1. Executive Developer Hero Card */}
           <section className="rounded-[12px] bg-[#11141a] border border-[#232834] overflow-hidden">
@@ -615,6 +620,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
           </section>
         </div>
       </main>
+      </div>
     </div>
   );
 }
