@@ -23,6 +23,7 @@ export function ActivityBar() {
     sidebarOpen,
     setActivityView,
     breakpoints,
+    files,
     activeFilePath,
     setActiveScreen,
     setCommandPaletteOpen,
@@ -52,11 +53,17 @@ export function ActivityBar() {
   }, []);
 
   const bpCount = activeFilePath ? (breakpoints[activeFilePath]?.length ?? 0) : 0;
+  const dirtyCount = files.filter((f) => f.dirty).length;
 
   const items: { id: ActivityView; label: string; icon: React.ReactNode; badge?: number }[] = [
     { id: "explorer", label: "Explorer (Ctrl+Shift+E)", icon: <Files className="w-[20px] h-[20px] stroke-[1.6]" /> },
     { id: "search", label: "Search (Ctrl+Shift+F)", icon: <Search className="w-[20px] h-[20px] stroke-[1.6]" /> },
-    { id: "scm", label: "Source Control (Ctrl+Shift+G)", icon: <GitBranch className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    {
+      id: "scm",
+      label: "Source Control (Ctrl+Shift+G)",
+      icon: <GitBranch className="w-[20px] h-[20px] stroke-[1.6]" />,
+      badge: dirtyCount > 0 ? dirtyCount : undefined,
+    },
     { id: "sql", label: "Database Explorer", icon: <Database className="w-[20px] h-[20px] stroke-[1.6]" /> },
     {
       id: "debug",
@@ -65,7 +72,7 @@ export function ActivityBar() {
       badge: bpCount > 0 ? bpCount : undefined,
     },
     { id: "testing", label: "Testing & Challenges", icon: <FlaskConical className="w-[20px] h-[20px] stroke-[1.6]" /> },
-    { id: "settings", label: "Extensions & Runtimes (Ctrl+Shift+X)", icon: <Blocks className="w-[20px] h-[20px] stroke-[1.6]" /> },
+    { id: "settings", label: "Extensions & 125 Themes (Ctrl+Shift+X)", icon: <Blocks className="w-[20px] h-[20px] stroke-[1.6]" /> },
   ];
 
   const itemPad = editorSettings.layoutDensity === "compact" ? "py-1.5 gap-1" : "py-2 gap-1.5";
@@ -201,7 +208,10 @@ export function ActivityBar() {
                 <ChevronRight className="w-3.5 h-3.5" />
               </button>
               {subMenu === "themes" && (
-                <div className="absolute left-full bottom-0 ml-1 w-[240px] py-1.5 rounded-[8px] bg-[#11141a] border border-[#232834] shadow-2xl">
+                <div className="absolute left-full bottom-0 ml-1 w-[250px] max-h-[340px] overflow-y-auto py-1.5 rounded-[8px] bg-[#11141a] border border-[#232834] shadow-2xl">
+                  <div className="px-3 py-1 text-[10px] font-semibold uppercase tracking-wider text-[#8b949e] border-b border-[#232834] mb-1">
+                    {EDITOR_THEMES.length} VS Code Color Themes
+                  </div>
                   {EDITOR_THEMES.map((t) => (
                     <button
                       key={t.id}
@@ -216,6 +226,10 @@ export function ActivityBar() {
                       <span className="w-3.5 h-3.5 flex items-center justify-center shrink-0">
                         {editorSettings.theme === t.id && <Check className="w-3.5 h-3.5" />}
                       </span>
+                      <span
+                        className="w-2.5 h-2.5 rounded-full border border-[#232834] shrink-0"
+                        style={{ background: t.accent }}
+                      />
                       <span className="truncate">{t.label}</span>
                     </button>
                   ))}
