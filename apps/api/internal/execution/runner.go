@@ -343,7 +343,7 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	// Build compile/run steps strictly from server allowlisted LanguageSpec
 	debugMode := strings.EqualFold(mode, "debug")
 	traceFile := filepath.Join(workDir, "_courcelink_trace.json")
-	compileArgs, runCmd, err := buildCommandSpec(lang.LanguageID, workDir, targetAbs, debugMode, breakpoints, traceFile)
+	compileArgs, compileDir, runCmd, err := buildCommandSpec(lang.LanguageID, workDir, targetAbs, debugMode, breakpoints, traceFile)
 	if err != nil {
 		m.finishJob(aj, "failed", 1, start, "", err.Error())
 		return
@@ -366,7 +366,11 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 		aj.emit(StreamEvent{Type: "status", Status: "compiling", Payload: "Compiling " + targetClean + "..."})
 
 		cmd := exec.CommandContext(ctx, compileArgs[0], compileArgs[1:]...)
-		cmd.Dir = workDir
+		if compileDir != "" {
+			cmd.Dir = compileDir
+		} else {
+			cmd.Dir = workDir
+		}
 		cmd.Env = sandboxedEnv(workDir)
 		var compOut, compErr bytes.Buffer
 		cmd.Stdout = &limitedWriter{buf: &compOut, max: m.cfg.ExecMaxOutputBytes}
@@ -528,7 +532,27 @@ func (m *Manager) finishJob(aj *activeJob, status string, exitCode int, start ti
 	})
 }
 
-func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpoints []int, traceFile string) (compileCmd []string, runCmd []string, err error) {
+func findNearestFileUpward(startDir, stopDir, filename string) string {
+	cur := filepath.Clean(startDir)
+	stop := filepath.Clean(stopDir)
+	for {
+		cand := filepath.Join(cur, filename)
+		if info, err := os.Stat(cand); err == nil && !info.IsDir() {
+			return cur
+		}
+		if cur == stop {
+			break
+		}
+		parent := filepath.Dir(cur)
+		if parent == cur || !strings.HasPrefix(parent, stop) {
+			break
+		}
+		cur = parent
+	}
+	return ""
+}
+
+func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpoints []int, traceFile string) (compileCmd []string, compileDir string, runCmd []string, err error) {
 	binOut := filepath.Join(workDir, "app_out")
 	if os.PathSeparator == '\\' {
 		binOut += ".exe"
@@ -538,19 +562,19 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 	case "python":
 		bin := findFirstBinary("python3", "python")
 		if bin == "" {
-			return nil, nil, errors.New("managed Python runtime not available on host")
+			return nil, "", nil, errors.New("managed Python runtime not available on host")
 		}
 		if debugMode {
 			wrapper := filepath.Join(workDir, "_courcelink_dbg.py")
 			if writeErr := writePythonDebugWrapper(wrapper, targetAbs, traceFile, breakpoints); writeErr == nil {
-				return nil, []string{bin, "-u", "-I", wrapper}, nil
+				return nil, "", []string{bin, "-u", "-I", wrapper}, nil
 			}
 		}
-		return nil, []string{bin, "-u", "-I", targetAbs}, nil
+		return nil, "", []string{bin, "-u", "-I", targetAbs}, nil
 	case "cpp":
 		gpp := findFirstBinary("g++", "clang++")
 		if gpp == "" {
-			return nil, nil, errors.New("managed C++ compiler (g++/clang++) not available on host")
+			return nil, "", nil, errors.New("managed C++ compiler (g++/clang++) not available on host")
 		}
 		opt := "-O2"
 		extra := []string{}
@@ -560,11 +584,11 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 		}
 		args := append([]string{gpp, "-std=c++20", opt, "-Wall"}, extra...)
 		args = append(args, targetAbs, "-o", binOut)
-		return args, []string{binOut}, nil
+		return args, workDir, []string{binOut}, nil
 	case "c":
 		gcc := findFirstBinary("gcc", "clang")
 		if gcc == "" {
-			return nil, nil, errors.New("managed C compiler (gcc/clang) not available on host")
+			return nil, "", nil, errors.New("managed C compiler (gcc/clang) not available on host")
 		}
 		opt := "-O2"
 		extra := []string{}
@@ -574,12 +598,12 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 		}
 		args := append([]string{gcc, "-std=c17", opt, "-Wall"}, extra...)
 		args = append(args, targetAbs, "-o", binOut)
-		return args, []string{binOut}, nil
+		return args, workDir, []string{binOut}, nil
 	case "java":
 		javac := findFirstBinary("javac")
 		java := findFirstBinary("java")
 		if javac == "" || java == "" {
-			return nil, nil, errors.New("managed JDK (javac/java) not available on host")
+			return nil, "", nil, errors.New("managed JDK (javac/java) not available on host")
 		}
 		className := strings.TrimSuffix(filepath.Base(targetAbs), filepath.Ext(targetAbs))
 		if srcBytes, rErr := os.ReadFile(targetAbs); rErr == nil {
@@ -592,47 +616,75 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 			comp = append(comp, "-g")
 		}
 		comp = append(comp, "-d", workDir, targetAbs)
-		return comp, []string{java, "-Xmx256m", "-cp", workDir, className}, nil
+		return comp, workDir, []string{java, "-Xmx256m", "-cp", workDir, className}, nil
 	case "javascript":
 		node := findFirstBinary("node")
 		if node == "" {
-			return nil, nil, errors.New("managed Node.js runtime not available on host")
+			return nil, "", nil, errors.New("managed Node.js runtime not available on host")
 		}
-		return nil, []string{node, targetAbs}, nil
+		return nil, "", []string{node, targetAbs}, nil
 	case "typescript":
 		node := findFirstBinary("node")
 		if node == "" {
-			return nil, nil, errors.New("managed Node.js/TypeScript runtime not available on host")
+			return nil, "", nil, errors.New("managed Node.js/TypeScript runtime not available on host")
 		}
 		// Node 22.6+ / 24 supports --experimental-strip-types or native TS execution
-		return nil, []string{node, "--experimental-strip-types", targetAbs}, nil
+		return nil, "", []string{node, "--experimental-strip-types", targetAbs}, nil
 	case "go":
 		gobin := findFirstBinary("go")
 		if gobin == "" {
-			return nil, nil, errors.New("managed Go toolchain not available on host")
+			return nil, "", nil, errors.New("managed Go toolchain not available on host")
 		}
-		return []string{gobin, "build", "-o", binOut, targetAbs}, []string{binOut}, nil
+		targetDir := filepath.Dir(targetAbs)
+		if modRoot := findNearestFileUpward(targetDir, workDir, "go.mod"); modRoot != "" {
+			relPkg, relErr := filepath.Rel(modRoot, targetDir)
+			if relErr != nil || relPkg == "." {
+				relPkg = "."
+			} else {
+				relPkg = "./" + filepath.ToSlash(relPkg)
+			}
+			return []string{gobin, "build", "-o", binOut, relPkg}, modRoot, []string{binOut}, nil
+		}
+		return []string{gobin, "build", "-o", binOut, targetAbs}, targetDir, []string{binOut}, nil
 	case "rust":
 		rustc := findFirstBinary("rustc")
 		if rustc == "" {
-			return nil, nil, errors.New("managed Rust compiler not available on host (install rustc or run via Docker worker)")
+			return nil, "", nil, errors.New("managed Rust compiler not available on host (install rustc or run via Docker worker)")
 		}
-		return []string{rustc, targetAbs, "-o", binOut}, []string{binOut}, nil
+		return []string{rustc, targetAbs, "-o", binOut}, workDir, []string{binOut}, nil
 	case "php":
 		php := findFirstBinary("php")
 		if php == "" {
-			return nil, nil, errors.New("managed PHP runtime not available on host")
+			return nil, "", nil, errors.New("managed PHP runtime not available on host")
 		}
-		return nil, []string{php, targetAbs}, nil
+		return nil, "", []string{php, targetAbs}, nil
 	case "ruby":
 		ruby := findFirstBinary("ruby")
 		if ruby == "" {
-			return nil, nil, errors.New("managed Ruby runtime not available on host")
+			return nil, "", nil, errors.New("managed Ruby runtime not available on host")
 		}
-		return nil, []string{ruby, targetAbs}, nil
+		return nil, "", []string{ruby, targetAbs}, nil
 	default:
-		return nil, nil, fmt.Errorf("no server execution profile for %s", langID)
+		return nil, "", nil, fmt.Errorf("no server execution profile for %s", langID)
 	}
+}
+
+func extraToolchainDirs() []string {
+	var dirs []string
+	if os.PathSeparator == '\\' {
+		dirs = append(dirs,
+			`C:\Program Files\Go\bin`,
+			`C:\Program Files\nodejs`,
+			`C:\msys64\ucrt64\bin`,
+			`C:\Program Files\Common Files\Oracle\Java\javapath`,
+		)
+		if up := os.Getenv("USERPROFILE"); up != "" {
+			dirs = append(dirs, filepath.Join(up, "go", "bin"))
+		}
+	} else {
+		dirs = append(dirs, "/usr/local/go/bin", "/opt/homebrew/bin", "/usr/local/bin")
+	}
+	return dirs
 }
 
 func findFirstBinary(candidates ...string) string {
@@ -640,32 +692,112 @@ func findFirstBinary(candidates ...string) string {
 		if p, err := exec.LookPath(c); err == nil {
 			return p
 		}
+		for _, d := range extraToolchainDirs() {
+			name := c
+			if os.PathSeparator == '\\' && filepath.Ext(name) == "" {
+				for _, ext := range []string{".exe", ".cmd", ".bat"} {
+					full := filepath.Join(d, name+ext)
+					if info, err := os.Stat(full); err == nil && !info.IsDir() {
+						return full
+					}
+				}
+			} else {
+				full := filepath.Join(d, name)
+				if info, err := os.Stat(full); err == nil && !info.IsDir() {
+					return full
+				}
+			}
+		}
 	}
 	return ""
 }
 
-// sandboxedEnv strips control-plane secrets (JWT_SECRET, DB DSNs, etc.) from child worker environments.
+// sandboxedEnv strips control-plane secrets while preserving OS & compiler toolchain environment vars.
 func sandboxedEnv(workDir string) []string {
-	env := []string{
-		"HOME=" + workDir,
-		"TMPDIR=" + workDir,
-		"TEMP=" + workDir,
-		"TMP=" + workDir,
+	blocked := map[string]bool{
+		"JWT_SECRET":        true,
+		"CONTROL_DB_DSN":    true,
+		"DATABASE_URL":      true,
+		"POSTGRES_PASSWORD": true,
+		"COURCELINK_SECRET": true,
+		"SECRET_KEY":        true,
+		"PWD":               true,
+	}
+
+	rawEnv := os.Environ()
+	env := make([]string, 0, len(rawEnv)+8)
+	var currentPath string
+	hasPathKey := false
+	hasPathExt := false
+	hasComSpec := false
+
+	for _, entry := range rawEnv {
+		eq := strings.IndexByte(entry, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := entry[:eq]
+		upper := strings.ToUpper(key)
+		if blocked[upper] {
+			continue
+		}
+		if upper == "PATH" {
+			currentPath = entry[eq+1:]
+			hasPathKey = true
+			continue
+		}
+		if upper == "PATHEXT" {
+			hasPathExt = true
+		} else if upper == "COMSPEC" {
+			hasComSpec = true
+		}
+		env = append(env, entry)
+	}
+
+	// Augment PATH with any existing standard toolchain directories missing from inherited PATH
+	sep := string(os.PathListSeparator)
+	pathParts := strings.Split(currentPath, sep)
+	pathSeen := make(map[string]bool, len(pathParts))
+	for _, p := range pathParts {
+		if p != "" {
+			pathSeen[strings.ToLower(filepath.Clean(p))] = true
+		}
+	}
+	for _, extra := range extraToolchainDirs() {
+		if info, err := os.Stat(extra); err == nil && info.IsDir() {
+			norm := strings.ToLower(filepath.Clean(extra))
+			if !pathSeen[norm] {
+				pathSeen[norm] = true
+				if currentPath != "" {
+					currentPath += sep + extra
+				} else {
+					currentPath = extra
+				}
+			}
+		}
+	}
+	if hasPathKey || currentPath != "" {
+		env = append(env, "PATH="+currentPath)
+	}
+
+	if os.PathSeparator == '\\' {
+		if !hasPathExt {
+			env = append(env, "PATHEXT=.COM;.EXE;.BAT;.CMD;.VBS;.VBE;.JS;.JSE;.WSF;.WSH;.MSC")
+		}
+		if !hasComSpec {
+			sr := os.Getenv("SystemRoot")
+			if sr == "" {
+				sr = `C:\WINDOWS`
+			}
+			env = append(env, "ComSpec="+filepath.Join(sr, "System32", "cmd.exe"))
+		}
+	}
+
+	env = append(env,
 		"COURCELINK_SANDBOX=1",
 		"PYTHONUNBUFFERED=1",
-	}
-	if p := os.Getenv("PATH"); p != "" {
-		env = append(env, "PATH="+p)
-	}
-	if sr := os.Getenv("SystemRoot"); sr != "" {
-		env = append(env, "SystemRoot="+sr)
-	}
-	if gp := os.Getenv("GOPATH"); gp != "" {
-		env = append(env, "GOPATH="+gp)
-	}
-	if gc := os.Getenv("GOCACHE"); gc != "" {
-		env = append(env, "GOCACHE="+gc)
-	} else {
+	)
+	if os.Getenv("GOCACHE") == "" {
 		env = append(env, "GOCACHE="+filepath.Join(workDir, ".gocache"))
 	}
 	return env
@@ -833,7 +965,7 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 			if psBin == "" {
 				cmd = exec.CommandContext(ctx, "cmd", "/C", cmdText)
 			} else {
-				cmd = exec.CommandContext(ctx, psBin, "-NoProfile", "-Command", cmdText)
+				cmd = exec.CommandContext(ctx, psBin, "-NoProfile", "-Command", "$global:LASTEXITCODE = 0; "+cmdText)
 			}
 		} else {
 			cmd = exec.CommandContext(ctx, "sh", "-c", cmdText)
@@ -992,7 +1124,7 @@ func (m *Manager) RunTerminalCommand(ctx context.Context, req TerminalRequest) (
 		if psBin == "" {
 			cmd = exec.CommandContext(execCtx, "cmd", "/C", cmdText)
 		} else {
-			cmd = exec.CommandContext(execCtx, psBin, "-NoProfile", "-NonInteractive", "-Command", cmdText)
+			cmd = exec.CommandContext(execCtx, psBin, "-NoProfile", "-NonInteractive", "-Command", "$global:LASTEXITCODE = 0; "+cmdText)
 		}
 	} else {
 		cmd = exec.CommandContext(execCtx, "sh", "-c", cmdText)
