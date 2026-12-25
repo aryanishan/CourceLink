@@ -1,23 +1,30 @@
 "use client";
 
-import React, { useEffect, useRef, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Editor, { type OnMount } from "@monaco-editor/react";
 import {
+  AlignLeft,
   ArrowDownToLine,
   ArrowRight,
   ArrowUpFromLine,
   BookmarkPlus,
+  Braces,
+  ChevronRight,
+  Columns2,
   HelpCircle,
   Lightbulb,
+  Map as MapIcon,
   Play,
   Plus,
   RotateCcw,
   Square,
+  WrapText,
   X,
 } from "lucide-react";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
+import { extractCodeOutline } from "@/lib/codeOutline";
 import { editorBridge } from "@/lib/editorBridge";
-import { registerAllMonacoThemes } from "@/lib/editorThemes";
+import { registerAllMonacoThemes, registerMonacoTheme } from "@/lib/editorThemes";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtLabel } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -52,15 +59,21 @@ export function CodeEditorPane() {
     saveCurrentSqlQuery,
     activeChallenge,
     selectChallenge,
+    cursorPosition,
     setCursorPosition,
     breakpoints,
     breakpointsDisabled,
     toggleBreakpoint,
     wordWrap,
+    setWordWrap,
     minimapEnabled,
+    setMinimapEnabled,
     columnSelection,
     ctrlClickMultiCursor,
     editorSplitRight,
+    setEditorSplitRight,
+    setActivityView,
+    setCommandPaletteOpen,
     editorSettings,
   } = useIdeStore();
 
@@ -178,9 +191,25 @@ export function CodeEditorPane() {
   useEffect(() => {
     const monaco = monacoRef.current;
     if (monaco) {
+      registerMonacoTheme(monaco, editorSettings.theme);
       monaco.editor.setTheme(editorSettings.theme);
     }
   }, [editorSettings.theme]);
+
+  const activeSymbols = useMemo(() => {
+    if (!activeFile) return [];
+    return extractCodeOutline(activeFile.path, activeFile.content);
+  }, [activeFile]);
+
+  const currentSymbol = useMemo(() => {
+    if (!activeSymbols.length) return null;
+    let found = null;
+    for (const sym of activeSymbols) {
+      if (sym.line <= cursorPosition.line) found = sym;
+      else break;
+    }
+    return found;
+  }, [activeSymbols, cursorPosition.line]);
 
   useEffect(() => {
     return () => {
@@ -427,7 +456,7 @@ export function CodeEditorPane() {
         )}
 
         {isSqlFile && (
-          <div className="px-3 flex items-center gap-2 shrink-0">
+          <div className="px-2 flex items-center gap-2 shrink-0">
             {savingQueryName ? (
               <form
                 onSubmit={(e) => {
@@ -464,7 +493,92 @@ export function CodeEditorPane() {
             )}
           </div>
         )}
+
+        {/* VS Code Tab Bar Right Editor Actions */}
+        {(activeFile || isSqlFile) && (
+          <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
+            <button
+              type="button"
+              onClick={() => editorBridge.runAction("editor.action.formatDocument")}
+              title="Format Document (Shift+Alt+F)"
+              className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+            >
+              <AlignLeft className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setWordWrap(!wordWrap)}
+              title={`Toggle Word Wrap (Alt+Z)`}
+              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                wordWrap ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+              }`}
+            >
+              <WrapText className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setMinimapEnabled(!minimapEnabled)}
+              title="Toggle Minimap"
+              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                minimapEnabled ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+              }`}
+            >
+              <MapIcon className="w-3.5 h-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setEditorSplitRight(!editorSplitRight)}
+              title="Split Editor Right"
+              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                editorSplitRight ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+              }`}
+            >
+              <Columns2 className="w-3.5 h-3.5" />
+            </button>
+          </div>
+        )}
       </div>
+
+      {/* VS Code Breadcrumbs Bar */}
+      {activeFile && (
+        <div className="h-[24px] px-3 bg-[#0a0c10] border-b border-[#232834]/70 flex items-center gap-1 text-[11.5px] text-[#8b949e] overflow-x-auto select-none shrink-0">
+          {activeFile.path.split("/").map((segment, idx, arr) => {
+            const isLast = idx === arr.length - 1;
+            return (
+              <React.Fragment key={`${segment}-${idx}`}>
+                {idx > 0 && <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />}
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!isLast) setActivityView("explorer");
+                    else setCommandPaletteOpen(true);
+                  }}
+                  className={`flex items-center gap-1 px-1 rounded hover:bg-[#181c24] hover:text-[#f0f2f5] shrink-0 ${
+                    isLast ? "text-[#f0f2f5] font-medium" : ""
+                  }`}
+                >
+                  {isLast && <FileTypeIcon filename={segment} className="w-3.5 h-3.5" />}
+                  <span>{segment}</span>
+                </button>
+              </React.Fragment>
+            );
+          })}
+          {currentSymbol && (
+            <>
+              <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />
+              <button
+                type="button"
+                onClick={() => editorBridge.revealLine(currentSymbol.line, 1)}
+                className="flex items-center gap-1 px-1 rounded hover:bg-[#181c24] text-[#F2B441] font-mono shrink-0"
+                title={`Jump to ${currentSymbol.name} (line ${currentSymbol.line})`}
+              >
+                <Braces className="w-3 h-3 shrink-0" />
+                <span>{currentSymbol.name}</span>
+              </button>
+            </>
+          )}
+        </div>
+      )}
 
       {/* Active SQL Challenge Banner (shown only when a challenge is active) */}
       {isSqlFile && activeChallenge && (
