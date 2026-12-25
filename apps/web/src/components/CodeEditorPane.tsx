@@ -22,9 +22,9 @@ import {
   X,
 } from "lucide-react";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
-import { extractCodeOutline } from "@/lib/codeOutline";
+import { extractCodeOutline, type OutlineSymbol } from "@/lib/codeOutline";
 import { editorBridge } from "@/lib/editorBridge";
-import { registerAllMonacoThemes, registerMonacoTheme } from "@/lib/editorThemes";
+import { registerMonacoTheme } from "@/lib/editorThemes";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtLabel } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -188,6 +188,9 @@ export function CodeEditorPane() {
     };
   }, [sqlSchema]);
 
+  const [debouncedSymbols, setDebouncedSymbols] = useState<OutlineSymbol[]>([]);
+  const cursorTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   useEffect(() => {
     const monaco = monacoRef.current;
     if (monaco) {
@@ -196,23 +199,39 @@ export function CodeEditorPane() {
     }
   }, [editorSettings.theme]);
 
-  const activeSymbols = useMemo(() => {
-    if (!activeFile) return [];
-    return extractCodeOutline(activeFile.path, activeFile.content);
-  }, [activeFile]);
-
-  const currentSymbol = useMemo(() => {
-    if (!activeSymbols.length) return null;
-    let found = null;
-    for (const sym of activeSymbols) {
-      if (sym.line <= cursorPosition.line) found = sym;
-      else break;
+  useEffect(() => {
+    if (!activeFile) {
+      setDebouncedSymbols([]);
+      return;
     }
-    return found;
-  }, [activeSymbols, cursorPosition.line]);
+    const timer = setTimeout(() => {
+      setDebouncedSymbols(extractCodeOutline(activeFile.path, activeFile.content));
+    }, 350);
+    return () => clearTimeout(timer);
+  }, [activeFile?.path, activeFile?.content]);
+
+  // O(log S) binary search for symbol at cursor line
+  const currentSymbol = useMemo(() => {
+    const len = debouncedSymbols.length;
+    if (!len) return null;
+    let lo = 0;
+    let hi = len - 1;
+    let ans = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (debouncedSymbols[mid].line <= cursorPosition.line) {
+        ans = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    return ans >= 0 ? debouncedSymbols[ans] : null;
+  }, [debouncedSymbols, cursorPosition.line]);
 
   useEffect(() => {
     return () => {
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
       editorBridge.unregister();
     };
   }, []);
@@ -222,14 +241,18 @@ export function CodeEditorPane() {
     monacoRef.current = monaco;
     editorBridge.register(editor, monaco);
 
-    registerAllMonacoThemes(monaco);
-    monaco.editor.setTheme(useIdeStore.getState().editorSettings.theme);
+    const activeThemeId = useIdeStore.getState().editorSettings.theme;
+    registerMonacoTheme(monaco, activeThemeId);
+    monaco.editor.setTheme(activeThemeId);
 
     editor.onDidChangeCursorPosition((e) => {
       const pos = { line: e.position.lineNumber, column: e.position.column };
-      setCursorPosition(pos);
       const p = useIdeStore.getState().activeFilePath;
       if (p) editorBridge.recordLocation({ path: p, ...pos });
+      if (cursorTimerRef.current) clearTimeout(cursorTimerRef.current);
+      cursorTimerRef.current = setTimeout(() => {
+        setCursorPosition(pos);
+      }, 60);
     });
 
     editor.onMouseDown((e) => {
