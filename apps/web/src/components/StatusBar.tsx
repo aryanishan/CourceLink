@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import { AlertTriangle, GitBranch, Palette, XCircle } from "lucide-react";
 import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { detectLanguageClient } from "@/lib/languageRegistry";
@@ -8,35 +8,34 @@ import { getExtColor } from "@/lib/mockData";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function StatusBar() {
-  const {
-    activeMode,
-    files,
-    activeFilePath,
-    workspaceMode,
-    localFolderName,
-    activeProject,
-    cursorPosition,
-    sqlEngine,
-    statusBarVisible,
-    debugPaused,
-    debugActiveLine,
-    execCompletedOk,
-    stderr,
-    editorSettings,
-    updateSettings,
-    setActivityView,
-    setBottomTabCode,
-    setCommandPaletteOpen,
-  } = useIdeStore();
+  const statusBarVisible = useIdeStore((s) => s.statusBarVisible);
+  const activeMode = useIdeStore((s) => s.activeMode);
+  const files = useIdeStore((s) => s.files);
+  const activeFilePath = useIdeStore((s) => s.activeFilePath);
+  const workspaceMode = useIdeStore((s) => s.workspaceMode);
+  const localFolderName = useIdeStore((s) => s.localFolderName);
+  const projectName = useIdeStore((s) => s.activeProject?.name);
+  const cursorPosition = useIdeStore((s) => s.cursorPosition);
+  const sqlEngine = useIdeStore((s) => s.sqlEngine);
+  const debugPaused = useIdeStore((s) => s.debugPaused);
+  const debugActiveLine = useIdeStore((s) => s.debugActiveLine);
+  const hasRunError = useIdeStore((s) => Boolean(s.stderr) && !s.execCompletedOk);
+  const themeId = useIdeStore((s) => s.editorSettings.theme);
+  const tabSize = useIdeStore((s) => s.editorSettings.tabSize);
+  const updateSettings = useIdeStore((s) => s.updateSettings);
+  const setActivityView = useIdeStore((s) => s.setActivityView);
+  const setBottomTabCode = useIdeStore((s) => s.setBottomTabCode);
+  const setCommandPaletteOpen = useIdeStore((s) => s.setCommandPaletteOpen);
+
+  const detected = useMemo(() => {
+    if (!activeFilePath) return null;
+    return detectLanguageClient(
+      activeFilePath,
+      files.map((f) => f.path)
+    );
+  }, [activeFilePath, files]);
 
   if (!statusBarVisible) return null;
-
-  const detected = activeFilePath
-    ? detectLanguageClient(
-        activeFilePath,
-        files.map((f) => f.path)
-      )
-    : null;
 
   const langDisplay =
     activeMode === "sql"
@@ -66,14 +65,13 @@ export function StatusBar() {
     ? "Sandboxed HTML preview"
     : "Isolated server worker";
 
-  const dirtyCount = files.filter((f) => f.dirty).length;
-  const errorCount = stderr && !execCompletedOk ? 1 : 0;
-  const currentTheme =
-    EDITOR_THEMES.find((t) => t.id === editorSettings.theme) || EDITOR_THEMES[0];
+  const dirtyCount = files.reduce((acc, f) => (f.dirty ? acc + 1 : acc), 0);
+  const errorCount = hasRunError ? 1 : 0;
+  const currentTheme = EDITOR_THEMES.find((t) => t.id === themeId) || EDITOR_THEMES[0];
   const workspaceLabel =
     workspaceMode === "local"
       ? `Local: ${localFolderName || "Folder"}`
-      : activeProject?.name || "Cloud";
+      : projectName || "Cloud";
 
   return (
     <footer
@@ -131,13 +129,11 @@ export function StatusBar() {
 
         <button
           type="button"
-          onClick={() =>
-            updateSettings({ tabSize: editorSettings.tabSize === 4 ? 2 : 4 })
-          }
+          onClick={() => updateSettings({ tabSize: tabSize === 4 ? 2 : 4 })}
           title="Click to toggle Tab Size (2 / 4)"
           className="hidden sm:inline hover:text-[#f0f2f5] shrink-0"
         >
-          Spaces: {editorSettings.tabSize}
+          Spaces: {tabSize}
         </button>
 
         <span className="hidden md:inline shrink-0">UTF-8</span>
