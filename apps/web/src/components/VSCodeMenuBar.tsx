@@ -3,7 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { Check, ChevronRight } from "lucide-react";
 import { editorBridge } from "@/lib/editorBridge";
-import { exportWorkspaceAsZip } from "@/lib/workspaceProvider";
+import { exportWorkspaceAsZip, supportsFileSystemAccess } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
 
 interface MenuItem {
@@ -60,6 +60,8 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
     duplicateWorkspace,
     loadProject,
     openLocalFolder,
+    openLocalFolderFromInput,
+    openLocalFiles,
     importFilesToProject,
     setActiveScreen,
     goBack,
@@ -93,6 +95,7 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
   const [hoveredSubmenu, setHoveredSubmenu] = useState<string | null>(null);
   const barRef = useRef<HTMLDivElement>(null);
   const filePickerRef = useRef<HTMLInputElement>(null);
+  const folderPickerRef = useRef<HTMLInputElement>(null);
   const workspacePickerRef = useRef<HTMLInputElement>(null);
 
   const activeFile = files.find((f) => f.path === activeFilePath) || null;
@@ -120,16 +123,31 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
   }, []);
 
   const handleOpenLocalFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const picked = e.target.files?.[0];
-    if (!picked) return;
-    const text = await picked.text();
-    const existing = files.find((f) => f.path === picked.name);
-    if (!existing) {
-      await createFile(picked.name);
+    const pickedList = Array.from(e.target.files || []);
+    if (pickedList.length === 0) return;
+    const entries: { path: string; content: string }[] = [];
+    for (const picked of pickedList) {
+      if (picked.size > 1_000_000) continue;
+      const rel =
+        (picked as File & { webkitRelativePath?: string }).webkitRelativePath || picked.name;
+      const text = await picked.text();
+      entries.push({ path: rel, content: text });
     }
-    useIdeStore.getState().updateFileContent(picked.name, text);
-    selectFile(picked.name);
+    await openLocalFiles(entries);
     e.target.value = "";
+  };
+
+  const triggerOpenFolder = async () => {
+    if (!supportsFileSystemAccess()) {
+      folderPickerRef.current?.click();
+      return;
+    }
+    try {
+      await openLocalFolder();
+    } catch (err) {
+      if (err instanceof DOMException && err.name === "AbortError") return;
+      setIdeNotice(err instanceof Error ? err.message : "Could not open local folder.");
+    }
   };
 
   const handleOpenWorkspaceFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -192,7 +210,7 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
       },
       { type: "separator" },
       { label: "Open File...", shortcut: "Ctrl+O", onClick: () => filePickerRef.current?.click() },
-      { label: "Open Folder...", shortcut: "Ctrl+K Ctrl+O", onClick: () => void openLocalFolder().catch(() => setIdeNotice("Local folder picker cancelled or unsupported.")) },
+      { label: "Open Folder...", shortcut: "Ctrl+K Ctrl+O", onClick: () => void triggerOpenFolder() },
       { label: "Open Workspace from File...", onClick: () => workspacePickerRef.current?.click() },
       {
         label: "Open Recent",
@@ -205,7 +223,7 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
           : [{ label: "No recent projects", disabled: true }],
       },
       { type: "separator" },
-      { label: "Add Folder to Workspace...", onClick: () => void openLocalFolder().catch(() => {}) },
+      { label: "Add Folder to Workspace...", onClick: () => void triggerOpenFolder() },
       {
         label: "Save Workspace As...",
         onClick: () => {
@@ -593,8 +611,23 @@ export function VSCodeMenuBar({ onOpenNewProject }: VSCodeMenuBarProps) {
       <input
         ref={filePickerRef}
         type="file"
+        multiple
         className="hidden"
         onChange={(e) => void handleOpenLocalFileChange(e)}
+      />
+      <input
+        ref={folderPickerRef}
+        type="file"
+        multiple
+        {...({ webkitdirectory: "", directory: "" } as Record<string, string>)}
+        className="hidden"
+        onChange={(e) => {
+          const fl = e.target.files;
+          if (fl && fl.length > 0) {
+            void openLocalFolderFromInput(fl);
+          }
+          e.target.value = "";
+        }}
       />
       <input
         ref={workspacePickerRef}
