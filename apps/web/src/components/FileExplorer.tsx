@@ -160,8 +160,8 @@ export function FileExplorer() {
   const tree = useMemo(() => buildExplorerTree(files, folders), [files, folders]);
   const activeFileObj = files.find((f) => f.path === activeFilePath) || null;
   const outlineSymbols = useMemo(
-    () => (activeFileObj ? extractCodeOutline(activeFileObj.path, activeFileObj.content) : []),
-    [activeFileObj]
+    () => (outlineOpen && activeFileObj ? extractCodeOutline(activeFileObj.path, activeFileObj.content) : []),
+    [outlineOpen, activeFileObj]
   );
   const activeTimeline = activeFilePath ? fileTimeline[activeFilePath] || [] : [];
 
