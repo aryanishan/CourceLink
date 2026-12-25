@@ -3,8 +3,7 @@
 import React, { useMemo, useState } from "react";
 import {
   Bug,
-  Cloud,
-  Download,
+  Check,
   FlaskConical,
   GitBranch,
   Play,
@@ -15,10 +14,8 @@ import {
   X,
 } from "lucide-react";
 import { DatabaseExplorer } from "@/components/DatabaseExplorer";
+import { ExtensionsPanel } from "@/components/ExtensionsPanel";
 import { FileExplorer } from "@/components/FileExplorer";
-import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
-import { getExtColor, getExtLabel } from "@/lib/mockData";
-import { exportWorkspaceAsZip } from "@/lib/workspaceProvider";
 import { useIdeStore } from "@/store/useIdeStore";
 
 export function SideBar() {
@@ -31,9 +28,10 @@ export function SideBar() {
     selectFile,
     setActiveMode,
     activeProject,
-    localFolderName,
     workspaceMode,
     syncWithCloud,
+    saveAllFiles,
+    setIdeNotice,
     breakpoints,
     toggleBreakpoint,
     debugActiveFile,
@@ -48,6 +46,7 @@ export function SideBar() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [replaceQuery, setReplaceQuery] = useState("");
+  const [commitMessage, setCommitMessage] = useState("");
 
   const searchMatches = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
@@ -73,6 +72,8 @@ export function SideBar() {
       <FileExplorer />
     ) : activityView === "sql" ? (
       <DatabaseExplorer />
+    ) : activityView === "settings" ? (
+      <ExtensionsPanel />
     ) : (
       <div className="flex-1 flex flex-col min-h-0 select-none bg-[#11141a]">
         {activityView === "search" && (
@@ -148,27 +149,57 @@ export function SideBar() {
 
         {activityView === "scm" && (
           <>
-            <div className="h-[40px] px-3.5 flex items-center border-b border-[#232834]">
-              <span className="text-[13px] font-semibold text-[#f0f2f5] flex items-center gap-2">
-                <GitBranch className="w-4 h-4 text-[#F2B441]" />
+            <div className="h-[38px] px-3.5 flex items-center justify-between border-b border-[#232834]">
+              <span className="text-[12px] font-semibold tracking-wide text-[#f0f2f5] flex items-center gap-2">
+                <GitBranch className="w-3.5 h-3.5 text-[#F2B441]" />
                 Source Control
               </span>
+              <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#181c24] text-[#8b949e]">
+                main
+              </span>
             </div>
-            <div className="p-3 border-b border-[#232834] space-y-2">
+            <div className="p-2.5 border-b border-[#232834] space-y-2">
+              <input
+                type="text"
+                value={commitMessage}
+                onChange={(e) => setCommitMessage(e.target.value)}
+                placeholder="Message (Ctrl+Enter to commit)"
+                className="w-full px-2.5 py-1.5 rounded-[5px] bg-[#0a0c10] border border-[#232834] focus:border-[#F2B441] text-[12px] text-[#f0f2f5] placeholder-[#8b949e]/60 focus:outline-none"
+              />
               {workspaceMode === "cloud" && activeProject ? (
                 <button
                   type="button"
-                  onClick={() => void syncWithCloud(false)}
-                  className="w-full py-1.5 px-3 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                  onClick={() => {
+                    void syncWithCloud(false).then(() => {
+                      if (commitMessage.trim()) {
+                        setIdeNotice(`Committed & synced: "${commitMessage.trim()}"`);
+                        setCommitMessage("");
+                      }
+                    });
+                  }}
+                  className="w-full py-1.5 px-3 rounded-[5px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold flex items-center justify-center gap-1.5"
                 >
-                  <RefreshCw className="w-3.5 h-3.5" /> Commit &amp; Sync Cloud
+                  <Check className="w-3.5 h-3.5" /> Commit &amp; Sync Cloud
                 </button>
               ) : (
-                <div className="text-[11px] text-[#8b949e]">Local folder mode active</div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    void saveAllFiles().then(() => {
+                      if (commitMessage.trim()) {
+                        setIdeNotice(`Saved local changes: "${commitMessage.trim()}"`);
+                        setCommitMessage("");
+                      }
+                    });
+                  }}
+                  className="w-full py-1.5 px-3 rounded-[5px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold flex items-center justify-center gap-1.5"
+                >
+                  <RefreshCw className="w-3.5 h-3.5" /> Save All Local Changes
+                </button>
               )}
             </div>
-            <div className="px-3.5 py-2 text-[11px] font-semibold uppercase tracking-wider text-[#8b949e]">
-              Modified Files ({files.filter((f) => f.dirty).length})
+            <div className="px-3.5 py-2 text-[10.5px] font-semibold uppercase tracking-wider text-[#8b949e]">
+              Changes ({files.filter((f) => f.dirty).length})
             </div>
             <div className="flex-1 overflow-y-auto px-2 space-y-1">
               {files.filter((f) => f.dirty).length === 0 ? (
@@ -288,56 +319,7 @@ export function SideBar() {
           </>
         )}
 
-        {activityView === "settings" && (
-          <>
-            <div className="h-[40px] px-3.5 flex items-center border-b border-[#232834]">
-              <span className="text-[13px] font-semibold text-[#f0f2f5]">Workspace &amp; Runtimes</span>
-            </div>
-            <div className="p-3 border-b border-[#232834] space-y-2">
-              {workspaceMode === "cloud" && activeProject && (
-                <button
-                  type="button"
-                  onClick={() => void syncWithCloud(false)}
-                  className="w-full py-1.5 px-3 rounded-[6px] bg-[#181c24] hover:bg-[#313852] border border-[#232834] text-[12px] text-[#f0f2f5] flex items-center justify-center gap-1.5"
-                >
-                  <RefreshCw className="w-3.5 h-3.5" /> Sync with Cloud
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() =>
-                  void exportWorkspaceAsZip(activeProject?.name || localFolderName || "workspace", files)
-                }
-                className="w-full py-1.5 px-3 rounded-[6px] bg-[#181c24] hover:bg-[#313852] border border-[#232834] text-[12px] text-[#f0f2f5] flex items-center justify-center gap-1.5"
-              >
-                <Download className="w-3.5 h-3.5" /> Export Workspace ZIP
-              </button>
-              <div className="text-[11px] text-[#8b949e] flex items-center gap-1.5 pt-1">
-                <Cloud className="w-3.5 h-3.5 text-[#6FA8FF]" />
-                Storage: {workspaceMode === "local" ? "Local Folder" : "Cloud"}
-              </div>
-            </div>
 
-            <div className="flex-1 overflow-y-auto p-2 space-y-1.5">
-              {CLIENT_LANGUAGE_REGISTRY.map((spec) => (
-                <div key={spec.language_id} className="p-2 rounded-[6px] bg-[#0a0c10] border border-[#232834]">
-                  <div className="flex items-center justify-between text-[12px] font-medium text-[#f0f2f5]">
-                    <span>{spec.display_name}</span>
-                    <span
-                      className="font-mono text-[10px]"
-                      style={{ color: getExtColor(spec.supported_extensions[0] || ".txt") }}
-                    >
-                      {getExtLabel(spec.supported_extensions[0] || ".txt")}
-                    </span>
-                  </div>
-                  <div className="font-mono text-[10px] text-[#8b949e] mt-0.5">
-                    {spec.runtime_id}
-                  </div>
-                </div>
-              ))}
-            </div>
-          </>
-        )}
       </div>
     );
 
