@@ -49,19 +49,22 @@ export function SideBar() {
   const [commitMessage, setCommitMessage] = useState("");
 
   const searchMatches = useMemo(() => {
+    if (!sidebarOpen || activityView !== "search") return [];
     const q = searchQuery.trim().toLowerCase();
     if (!q) return [];
     const results: { path: string; line: number; text: string }[] = [];
     for (const f of files) {
+      if (!f.content.toLowerCase().includes(q)) continue;
       const lines = f.content.split(/\r?\n/);
-      lines.forEach((lineText, idx) => {
-        if (lineText.toLowerCase().includes(q)) {
-          results.push({ path: f.path, line: idx + 1, text: lineText.trim() });
+      for (let idx = 0; idx < lines.length; idx++) {
+        if (lines[idx].toLowerCase().includes(q)) {
+          results.push({ path: f.path, line: idx + 1, text: lines[idx].trim() });
+          if (results.length >= 80) return results;
         }
-      });
+      }
     }
-    return results.slice(0, 80);
-  }, [files, searchQuery]);
+    return results;
+  }, [activityView, files, searchQuery, sidebarOpen]);
 
   if (!sidebarOpen) return null;
 
