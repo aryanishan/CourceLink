@@ -16,6 +16,7 @@ import type {
   PGliteBrowserEngine,
 } from "@/lib/browserSqlEngines";
 import {
+  createLocalFolder,
   type LocalFolderHandleState,
   pickAndReadLocalFolder,
   readFilesFromDirectoryInput,
@@ -202,6 +203,7 @@ interface IdeState {
   localFolderName: string | null;
   localHandles: LocalFolderHandleState | null;
   files: WorkspaceFile[];
+  folders: string[];
   openTabs: string[];
   activeFilePath: string | null;
   saveStatus: "saved" | "saving" | "unsaved" | "error";
@@ -308,12 +310,25 @@ interface IdeState {
   createProject: (name: string, description: string, template: string) => Promise<void>;
   openLocalFolder: () => Promise<void>;
   openLocalFolderFromInput: (fileList: FileList) => Promise<void>;
+  openLocalFolderEntries: (
+    folderName: string,
+    files: WorkspaceFile[],
+    folders: string[],
+    handleState?: LocalFolderHandleState | null
+  ) => void;
+  openLocalFiles: (
+    entries: { path: string; content: string }[],
+    folderName?: string
+  ) => Promise<void>;
   importFilesToProject: (name: string, entries: { path: string; content: string }[]) => Promise<void>;
   selectFile: (path: string) => void;
   closeTab: (path: string) => void;
   createFile: (path: string) => Promise<void>;
+  createFolder: (folderPath: string) => Promise<void>;
   renameFile: (oldPath: string, newPath: string) => Promise<void>;
+  renameFolder: (oldPrefix: string, newPrefix: string) => Promise<void>;
   deleteFile: (path: string) => Promise<void>;
+  deleteFolder: (folderPath: string) => Promise<void>;
   updateFileContent: (path: string, content: string) => void;
   saveFile: (path?: string) => Promise<void>;
   syncWithCloud: (force?: boolean) => Promise<void>;
@@ -386,6 +401,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   localFolderName: null,
   localHandles: null,
   files: [],
+  folders: [],
   openTabs: [],
   activeFilePath: null,
   saveStatus: "saved",
@@ -1063,6 +1079,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       localFolderName: null,
       localHandles: null,
       files,
+      folders: [],
       openTabs: firstPath ? [firstPath] : [],
       activeFilePath: firstPath,
       saveStatus: "saved",
@@ -1081,41 +1098,132 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       localFolderName: null,
       localHandles: null,
       files,
+      folders: [],
       openTabs: firstPath ? [firstPath] : [],
       activeFilePath: firstPath,
       saveStatus: "saved",
     }));
   },
 
-  openLocalFolder: async () => {
-    const { folderName, files, handleState } = await pickAndReadLocalFolder();
-    const firstPath = files[0]?.path ?? null;
+  openLocalFolderEntries: (folderName, files, folders, handleState = null) => {
+    const preferred =
+      files.find((f) => !f.path.split("/").pop()?.startsWith("."))?.path ??
+      files[0]?.path ??
+      null;
+    const isSql = preferred ? detectLanguageClient(preferred).language.language_id === "sql" : false;
+    const activeObj = preferred ? files.find((f) => f.path === preferred) : null;
     set({
+      activeProject: null,
       workspaceMode: "local",
       localFolderName: folderName,
       localHandles: handleState,
       files,
-      openTabs: firstPath ? [firstPath] : [],
-      activeFilePath: firstPath,
-      saveStatus: "saved",
-      syncConflicts: [],
-    });
-  },
-
-  openLocalFolderFromInput: async (fileList) => {
-    const { folderName, files } = await readFilesFromDirectoryInput(fileList);
-    const firstPath = files[0]?.path ?? null;
-    set({
-      workspaceMode: "local",
-      localFolderName: folderName,
-      localHandles: null,
-      files,
-      openTabs: firstPath ? [firstPath] : [],
-      activeFilePath: firstPath,
+      folders,
+      openTabs: preferred ? [preferred] : [],
+      activeFilePath: preferred,
+      activeMode: isSql ? "sql" : "code",
+      sqlContent: isSql && activeObj ? activeObj.content : get().sqlContent,
       saveStatus: "saved",
       syncConflicts: [],
     });
     void saveRecoverySnapshot(folderName, files);
+  },
+
+  openLocalFolder: async () => {
+    const { folderName, files, folders, handleState } = await pickAndReadLocalFolder();
+    get().openLocalFolderEntries(folderName, files, folders, handleState);
+  },
+
+  openLocalFolderFromInput: async (fileList) => {
+    const { folderName, files, folders } = await readFilesFromDirectoryInput(fileList);
+    get().openLocalFolderEntries(folderName, files, folders, null);
+  },
+
+  openLocalFiles: async (entries, folderName) => {
+    if (entries.length === 0) return;
+    const { files: currentFiles, workspaceMode, activeProject, localHandles } = get();
+    const allPaths = Array.from(
+      new Set([...currentFiles.map((f) => f.path), ...entries.map((e) => e.path.replace(/^\/+/, ""))])
+    );
+
+    const nextFiles = [...currentFiles];
+    const folderSet = new Set(get().folders);
+    const addedPaths: string[] = [];
+
+    for (const raw of entries) {
+      const cleanPath = raw.path.trim().replace(/^\/+/, "");
+      if (!cleanPath) continue;
+      addedPaths.push(cleanPath);
+
+      const parts = cleanPath.split("/");
+      for (let i = 1; i < parts.length; i++) {
+        folderSet.add(parts.slice(0, i).join("/"));
+      }
+
+      const det = detectLanguageClient(cleanPath, allPaths);
+      const hash = await sha256Hex(raw.content);
+      const existingIdx = nextFiles.findIndex((f) => f.path === cleanPath);
+
+      const fileObj: WorkspaceFile = {
+        ...(existingIdx >= 0 ? nextFiles[existingIdx] : {}),
+        path: cleanPath,
+        detected_language: det.language.language_id,
+        content: raw.content,
+        content_hash: hash,
+        version: existingIdx >= 0 ? nextFiles[existingIdx].version : 1,
+        dirty: false,
+      };
+
+      if (workspaceMode === "local" && localHandles) {
+        try {
+          await writeLocalFile(localHandles, cleanPath, raw.content);
+        } catch {
+          // keep in memory even if handle write unavailable
+        }
+      } else if (workspaceMode === "cloud" && activeProject) {
+        try {
+          const res = await api.putFile(
+            activeProject.id,
+            cleanPath,
+            raw.content,
+            existingIdx >= 0 ? nextFiles[existingIdx].version : 0
+          );
+          fileObj.id = res.file.id;
+          fileObj.version = res.file.version;
+          fileObj.content_hash = res.file.content_hash;
+        } catch {
+          fileObj.dirty = true;
+        }
+      }
+
+      if (existingIdx >= 0) {
+        nextFiles[existingIdx] = fileObj;
+      } else {
+        nextFiles.push(fileObj);
+      }
+    }
+
+    nextFiles.sort((a, b) => a.path.localeCompare(b.path));
+    const lastOpened = addedPaths[addedPaths.length - 1] || null;
+    const isSql = lastOpened
+      ? detectLanguageClient(lastOpened, allPaths).language.language_id === "sql"
+      : false;
+    const openedObj = lastOpened ? nextFiles.find((f) => f.path === lastOpened) : null;
+
+    set((s) => ({
+      localFolderName:
+        s.workspaceMode === "local" ? s.localFolderName || folderName || "Local Files" : folderName || s.localFolderName,
+      files: nextFiles,
+      folders: Array.from(folderSet).sort((a, b) => a.localeCompare(b)),
+      openTabs: Array.from(new Set([...s.openTabs, ...addedPaths])),
+      activeFilePath: lastOpened ?? s.activeFilePath,
+      activeMode: isSql ? "sql" : "code",
+      sqlContent: isSql && openedObj ? openedObj.content : s.sqlContent,
+      saveStatus: "saved",
+    }));
+    if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
+      void get().initSqlLab();
+    }
   },
 
   importFilesToProject: async (name, entries) => {
@@ -1191,8 +1299,17 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
 
     const isSql = det.language.language_id === "sql";
+    const parentSegments = clean.split("/");
+    const parentFolders: string[] = [];
+    for (let i = 1; i < parentSegments.length; i++) {
+      parentFolders.push(parentSegments.slice(0, i).join("/"));
+    }
+
     set((s) => ({
       files: [...s.files, newFile].sort((a, b) => a.path.localeCompare(b.path)),
+      folders: Array.from(new Set([...s.folders, ...parentFolders])).sort((a, b) =>
+        a.localeCompare(b)
+      ),
       openTabs: [...s.openTabs, clean],
       activeFilePath: clean,
       activeMode: isSql ? "sql" : "code",
@@ -1202,6 +1319,79 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
       void get().initSqlLab();
     }
+  },
+
+  createFolder: async (rawFolder) => {
+    const clean = rawFolder.trim().replace(/^\/+|\/+$/g, "");
+    if (!clean) return;
+    const { workspaceMode, localHandles } = get();
+    if (workspaceMode === "local" && localHandles) {
+      try {
+        await createLocalFolder(localHandles, clean);
+      } catch {
+        // non-fatal; still keep folder node in explorer
+      }
+    }
+    const parts = clean.split("/").filter(Boolean);
+    const additions: string[] = [];
+    for (let i = 1; i <= parts.length; i++) {
+      additions.push(parts.slice(0, i).join("/"));
+    }
+    set((s) => ({
+      folders: Array.from(new Set([...s.folders, ...additions])).sort((a, b) => a.localeCompare(b)),
+    }));
+  },
+
+  renameFolder: async (oldPrefix, newPrefix) => {
+    const cleanOld = oldPrefix.trim().replace(/^\/+|\/+$/g, "");
+    const cleanNew = newPrefix.trim().replace(/^\/+|\/+$/g, "");
+    if (!cleanOld || !cleanNew || cleanOld === cleanNew) return;
+    const matchingFiles = get().files.filter(
+      (f) => f.path === cleanOld || f.path.startsWith(`${cleanOld}/`)
+    );
+    for (const f of matchingFiles) {
+      const nextPath = cleanNew + f.path.slice(cleanOld.length);
+      await get().renameFile(f.path, nextPath);
+    }
+    set((s) => ({
+      folders: Array.from(
+        new Set(
+          s.folders.map((dir) =>
+            dir === cleanOld || dir.startsWith(`${cleanOld}/`)
+              ? cleanNew + dir.slice(cleanOld.length)
+              : dir
+          )
+        )
+      ).sort((a, b) => a.localeCompare(b)),
+    }));
+  },
+
+  deleteFolder: async (folderPath) => {
+    const clean = folderPath.trim().replace(/^\/+|\/+$/g, "");
+    if (!clean) return;
+    const prefix = `${clean}/`;
+    const toDelete = get().files.filter((f) => f.path === clean || f.path.startsWith(prefix));
+    const { activeProject, workspaceMode } = get();
+    if (workspaceMode !== "local" && activeProject) {
+      for (const f of toDelete) {
+        await api.deleteFile(activeProject.id, f.path);
+      }
+    }
+    set((s) => {
+      const nextFiles = s.files.filter((f) => !f.path.startsWith(prefix) && f.path !== clean);
+      const nextFolders = s.folders.filter((dir) => dir !== clean && !dir.startsWith(prefix));
+      const nextTabs = s.openTabs.filter((t) => !t.startsWith(prefix) && t !== clean);
+      const nextActive =
+        s.activeFilePath && (s.activeFilePath.startsWith(prefix) || s.activeFilePath === clean)
+          ? nextTabs[nextTabs.length - 1] ?? null
+          : s.activeFilePath;
+      return {
+        files: nextFiles,
+        folders: nextFolders,
+        openTabs: nextTabs,
+        activeFilePath: nextActive,
+      };
+    });
   },
 
   renameFile: async (oldPath, newPath) => {
