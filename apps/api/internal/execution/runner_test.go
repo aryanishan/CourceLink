@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"courcelink/api/internal/models"
 )
 
 func TestExtractJavaClasses(t *testing.T) {
@@ -89,5 +91,23 @@ func TestBuildCommandSpecNestedGoModule(t *testing.T) {
 	}
 	if len(runCmd) == 0 {
 		t.Fatalf("expected runCmd binary path")
+	}
+}
+
+func TestDirectoryMatchesWorkspaceAnchors(t *testing.T) {
+	dir := t.TempDir()
+	pkgContent := "{\n  \"name\": \"lecturer-app\"\n}\n"
+	if err := os.WriteFile(filepath.Join(dir, "package.json"), []byte(pkgContent), 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	matching := []models.ProjectFile{{Path: "package.json", Content: strings.ReplaceAll(pkgContent, "\n", "\r\n")}}
+	if !directoryMatchesWorkspaceAnchors(dir, matching) {
+		t.Fatalf("expected anchor match across CRLF/LF")
+	}
+
+	nonMatching := []models.ProjectFile{{Path: "package.json", Content: `{"name":"other"}`}}
+	if directoryMatchesWorkspaceAnchors(dir, nonMatching) {
+		t.Fatalf("expected mismatch when package.json content differs")
 	}
 }
