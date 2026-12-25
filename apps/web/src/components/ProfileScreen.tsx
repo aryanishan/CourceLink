@@ -1,8 +1,23 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import { ArrowLeft } from "lucide-react";
+import {
+  Activity,
+  Award,
+  Calendar,
+  CheckCircle2,
+  Code2,
+  Download,
+  ExternalLink,
+  Flame,
+  FolderGit2,
+  Pencil,
+  Play,
+  Terminal,
+  XCircle,
+} from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
+import { FileTypeIcon } from "@/components/FileTypeIcon";
 import {
   buildSampleHeatmap,
   getExtColor,
@@ -23,14 +38,16 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     profileStats,
     updateProfileName,
     setActiveScreen,
-    goBack,
     projects,
+    loadProject,
   } = useIdeStore();
 
   const [editing, setEditing] = useState(false);
   const [nameDraft, setNameDraft] = useState(user?.name || "");
   const [savingName, setSavingName] = useState(false);
   const [useSamplePreview, setUseSamplePreview] = useState(false);
+  const [activityFilter, setActivityFilter] = useState<"all" | "passed" | "failed">("all");
+  const [hoveredDay, setHoveredDay] = useState<{ date: string; count: number } | null>(null);
 
   const isBrandNewUser =
     !useSamplePreview &&
@@ -83,18 +100,26 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   );
   const totalTopicSolved = effectiveStats.topic_progress.reduce((a, t) => a + t.solved, 0);
   const totalTopicCount = effectiveStats.topic_progress.reduce((a, t) => a + t.total, 0);
+  const sqlMasteryPct =
+    totalTopicCount > 0 ? Math.round((totalTopicSolved / totalTopicCount) * 100) : 0;
 
-  const initials = (user?.name || "YN")
+  const filteredActivity = useMemo(() => {
+    if (activityFilter === "passed") return effectiveStats.recent_activity.filter((a) => a.ok);
+    if (activityFilter === "failed") return effectiveStats.recent_activity.filter((a) => !a.ok);
+    return effectiveStats.recent_activity;
+  }, [activityFilter, effectiveStats.recent_activity]);
+
+  const initials = (user?.name || "DD")
     .split(/\s+/)
     .map((p) => p[0])
     .join("")
     .slice(0, 2)
     .toUpperCase();
 
-  const usernameHandle = `@${(user?.email || "yourname").split("@")[0]}`;
+  const usernameHandle = `@${(user?.email || "developer").split("@")[0]}`;
   const joinLabel = user?.created_at
     ? new Date(user.created_at).toLocaleDateString("en-US", { month: "long", year: "numeric" })
-    : "July 2026";
+    : "December 2026";
 
   const handleExportData = () => {
     const payload = {
@@ -107,7 +132,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url;
-    a.download = "universal-ide-profile-export.json";
+    a.download = "courcelink-profile-export.json";
     a.click();
     URL.revokeObjectURL(url);
   };
@@ -132,154 +157,231 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     return HEATMAP_LEVELS[4];
   };
 
+  const successCount = effectiveStats.recent_activity.filter((a) => a.ok).length;
+  const successRate =
+    effectiveStats.recent_activity.length > 0
+      ? Math.round((successCount / effectiveStats.recent_activity.length) * 100)
+      : 100;
+
   return (
     <div className="h-screen w-screen flex bg-[#0a0c10] text-[#f0f2f5] overflow-hidden">
       <AppSidebar onOpenAuthModal={onOpenAuthModal} />
 
-      <main className="flex-1 overflow-y-auto px-5 md:px-8 py-8 pt-20 md:pt-8">
-        <div className="max-w-[1200px] mx-auto space-y-6">
-          <div>
-            <button
-              type="button"
-              onClick={() => goBack()}
-              className="px-3 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12.5px] font-medium text-[#f0f2f5] inline-flex items-center gap-1.5 transition"
-            >
-              <ArrowLeft className="w-3.5 h-3.5 text-[#F2B441]" />
-              Back
-            </button>
-          </div>
-          {/* 1. Profile Header */}
-          <section className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-            <div className="flex items-center gap-4">
-              <div className="w-[68px] h-[68px] rounded-full bg-[#B79CFF] text-[#0a0c10] text-[24px] font-semibold flex items-center justify-center shrink-0">
-                {initials}
+      <main className="flex-1 overflow-y-auto px-5 md:px-10 py-8 pt-20 md:pt-8">
+        <div className="max-w-[1160px] mx-auto space-y-6">
+          {/* 1. Executive Developer Hero Card */}
+          <section className="rounded-[12px] bg-[#11141a] border border-[#232834] overflow-hidden">
+            {/* Subtle top accent rule matching CourceLink Black & Amber */}
+            <div className="h-[3px] w-full bg-[#F2B441]" />
+
+            <div className="p-6 flex flex-col lg:flex-row lg:items-center justify-between gap-6">
+              <div className="flex items-start sm:items-center gap-5">
+                {/* Avatar with Amber Ring */}
+                <div className="relative shrink-0">
+                  <div className="w-[74px] h-[74px] rounded-full bg-[#181c24] border-2 border-[#F2B441] text-[#F2B441] text-[24px] font-bold flex items-center justify-center tracking-tight">
+                    {initials}
+                  </div>
+                  <span
+                    className="absolute bottom-0.5 right-0.5 w-4 h-4 rounded-full bg-[#72D690] border-2 border-[#11141a]"
+                    title="Active Workspace Session"
+                  />
+                </div>
+
+                {/* Identity Details */}
+                <div className="space-y-1.5 min-w-0">
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <h1 className="text-[26px] font-semibold text-[#f0f2f5] tracking-tight leading-none">
+                      {user?.name || "Developer"}
+                    </h1>
+                    <span className="px-2 py-0.5 rounded-[4px] bg-[#F2B441]/15 border border-[#F2B441]/40 text-[#F2B441] font-mono text-[10.5px] font-semibold uppercase tracking-wider">
+                      {user?.role === "admin" ? "Pro Workspace" : "CourceLink Member"}
+                    </span>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12.5px] text-[#8b949e]">
+                    <span className="font-mono text-[#c9d1d9]">{usernameHandle}</span>
+                    {user?.email && <span className="truncate">{user.email}</span>}
+                    <span className="inline-flex items-center gap-1.5">
+                      <Calendar className="w-3.5 h-3.5 text-[#8b949e]" />
+                      Joined {joinLabel}
+                    </span>
+                  </div>
+                </div>
               </div>
-              <div>
-                <h1 className="text-[28px] font-semibold text-[#f0f2f5] leading-tight">
-                  {user?.name || "Your Name"}
-                </h1>
-                <p className="text-[13px] text-[#8b949e]">
-                  {usernameHandle}, joined {joinLabel}
-                </p>
+
+              {/* Action Cluster */}
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setUseSamplePreview((v) => !v)}
+                  className="px-3 py-1.5 rounded-[6px] bg-[#0a0c10] hover:bg-[#181c24] border border-[#232834] text-[12px] text-[#8b949e] hover:text-[#f0f2f5] transition"
+                >
+                  {useSamplePreview ? "Live Stats" : "Sample Preview"}
+                </button>
+                <button
+                  type="button"
+                  onClick={handleExportData}
+                  className="px-3.5 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12.5px] font-medium text-[#f0f2f5] inline-flex items-center gap-1.5 transition"
+                >
+                  <Download className="w-3.5 h-3.5 text-[#8b949e]" />
+                  Export Data
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNameDraft(user?.name || "");
+                    setEditing((v) => !v);
+                  }}
+                  className="px-3.5 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12.5px] font-medium text-[#f0f2f5] inline-flex items-center gap-1.5 transition"
+                >
+                  <Pencil className="w-3.5 h-3.5 text-[#8b949e]" />
+                  Edit Profile
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen("editor")}
+                  className="px-3.5 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12.5px] font-semibold inline-flex items-center gap-1.5 transition"
+                >
+                  <Code2 className="w-3.5 h-3.5" />
+                  Open IDE
+                </button>
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center gap-2.5">
-              <button
-                type="button"
-                onClick={() => setUseSamplePreview((v) => !v)}
-                className="px-3 py-1.5 rounded-[6px] bg-[#11141a] hover:bg-[#181c24] border border-[#232834] text-[12px] text-[#8b949e]"
+            {editing && (
+              <form
+                onSubmit={handleSaveName}
+                className="px-6 py-3.5 border-t border-[#232834] bg-[#0a0c10]/60 flex flex-wrap items-center gap-3"
               >
-                {useSamplePreview ? "Show Live DB Stats" : "Preview Sample Stats"}
-              </button>
-              <button
-                type="button"
-                onClick={handleExportData}
-                className="px-3.5 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#313852] border border-[#232834] text-[13px] font-medium text-[#f0f2f5]"
-              >
-                Export my data
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setNameDraft(user?.name || "");
-                  setEditing(true);
-                }}
-                className="px-3.5 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#313852] border border-[#232834] text-[13px] font-medium text-[#f0f2f5]"
-              >
-                Edit profile
-              </button>
-            </div>
+                <label className="text-[12.5px] font-medium text-[#8b949e]">Display name</label>
+                <input
+                  type="text"
+                  autoFocus
+                  value={nameDraft}
+                  onChange={(e) => setNameDraft(e.target.value)}
+                  placeholder="Enter your display name..."
+                  className="w-64 px-3 py-1.5 rounded-[6px] bg-[#0a0c10] border border-[#232834] text-[13px] text-[#f0f2f5] focus:outline-none focus:border-[#F2B441]"
+                />
+                <button
+                  type="submit"
+                  disabled={savingName}
+                  className="px-3.5 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12.5px] font-semibold"
+                >
+                  {savingName ? "Saving..." : "Save changes"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditing(false)}
+                  className="px-3 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] text-[#8b949e] text-[12.5px]"
+                >
+                  Cancel
+                </button>
+              </form>
+            )}
           </section>
-
-          {editing && (
-            <form
-              onSubmit={handleSaveName}
-              className="p-4 rounded-[10px] bg-[#11141a] border border-[#232834] flex flex-wrap items-center gap-3"
-            >
-              <label className="text-[13px] text-[#8b949e]">Display name:</label>
-              <input
-                type="text"
-                autoFocus
-                value={nameDraft}
-                onChange={(e) => setNameDraft(e.target.value)}
-                className="px-3 py-1.5 rounded-[6px] bg-[#0a0c10] border border-[#232834] text-[13px] text-[#f0f2f5] focus:outline-none focus:border-[#F2B441]"
-              />
-              <button
-                type="submit"
-                disabled={savingName}
-                className="px-3.5 py-1.5 rounded-[6px] bg-[#F2B441] text-[#0a0c10] text-[13px] font-semibold"
-              >
-                {savingName ? "Saving..." : "Save"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditing(false)}
-                className="px-3 py-1.5 rounded-[6px] bg-[#181c24] text-[#8b949e] text-[13px]"
-              >
-                Cancel
-              </button>
-            </form>
-          )}
 
           {/* Empty state CTA for brand new users */}
           {isBrandNewUser && (
-            <div className="p-4 rounded-[10px] bg-[#11141a] border border-[#232834] flex flex-wrap items-center justify-between gap-3">
-              <div className="text-[13px] text-[#8b949e]">
+            <div className="p-4 rounded-[10px] bg-[#11141a] border border-[#F2B441]/40 flex flex-wrap items-center justify-between gap-3">
+              <div className="text-[13px] text-[#c9d1d9]">
                 No runs recorded yet. Execute your first program or SQL query to light up your activity heatmap.
               </div>
               <button
                 type="button"
                 onClick={() => setActiveScreen("editor")}
-                className="px-4 py-1.5 rounded-[6px] bg-[#F2B441] text-[#0a0c10] text-[13px] font-semibold"
+                className="px-4 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12.5px] font-semibold inline-flex items-center gap-1.5"
               >
+                <Play className="w-3.5 h-3.5 fill-current" />
                 Run your first file
               </button>
             </div>
           )}
 
-          {/* 2. Four Stats Row */}
-          <section className="rounded-[10px] bg-[#11141a] border border-[#232834] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#232834]">
-            <StatCell value={effectiveStats.total_runs} label="Code and query runs" />
-            <StatCell value={effectiveStats.challenges_solved} label="SQL challenges solved" />
-            <StatCell value={effectiveStats.projects_count} label="Projects" />
-            <StatCell value={effectiveStats.day_streak} label="Day streak" amber />
+          {/* 2. Four Professional KPI Cards */}
+          <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+            <KpiCard
+              icon={<Terminal className="w-4 h-4 text-[#6FA8FF]" />}
+              label="Total Executions"
+              value={effectiveStats.total_runs}
+              sub={`${effectiveStats.code_runs} code • ${effectiveStats.sql_queries} SQL`}
+            />
+            <KpiCard
+              icon={<Award className="w-4 h-4 text-[#4FD1B8]" />}
+              label="SQL Challenges"
+              value={`${effectiveStats.challenges_solved}/${totalTopicCount || 6}`}
+              sub={`${sqlMasteryPct}% curriculum completed`}
+            />
+            <KpiCard
+              icon={<FolderGit2 className="w-4 h-4 text-[#B79CFF]" />}
+              label="Workspaces"
+              value={effectiveStats.projects_count}
+              sub={`${successRate}% recent run pass rate`}
+            />
+            <KpiCard
+              icon={<Flame className="w-4 h-4 text-[#F2B441]" />}
+              label="Active Streak"
+              value={`${effectiveStats.day_streak}d`}
+              sub={`${effectiveStats.active_days} active days this year`}
+              highlight
+            />
           </section>
 
-          {/* 3. Activity Heatmap */}
-          <section className="p-5 rounded-[10px] bg-[#11141a] border border-[#232834] space-y-3">
-            <div className="flex items-center justify-between">
-              <h2 className="text-[18px] font-semibold text-[#f0f2f5]">Activity in the last year</h2>
-              <span className="text-[12px] text-[#8b949e]">
-                {effectiveStats.active_days} active days
-              </span>
+          {/* 3. Contribution & Execution Heatmap */}
+          <section className="p-5 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-4">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <Activity className="w-4 h-4 text-[#F2B441]" />
+                <h2 className="text-[15px] font-semibold text-[#f0f2f5]">
+                  Execution Activity
+                </h2>
+                <span className="text-[12px] text-[#8b949e]">
+                  • {effectiveStats.total_runs} runs across {effectiveStats.active_days} active days
+                </span>
+              </div>
+
+              <div className="text-[11.5px] font-mono text-[#8b949e]">
+                {hoveredDay
+                  ? `${hoveredDay.date}: ${hoveredDay.count} run${hoveredDay.count === 1 ? "" : "s"}`
+                  : "Hover any cell for daily breakdown"}
+              </div>
             </div>
 
             <div className="overflow-x-auto pb-1">
-              <div className="min-w-[820px] space-y-1.5">
-                <div className="flex justify-between text-[11px] text-[#8b949e] px-1">
-                  {MONTHS.map((m) => (
-                    <span key={m}>{m}</span>
-                  ))}
+              <div className="min-w-[780px] flex gap-2">
+                {/* Weekday Legend */}
+                <div className="pt-5 flex flex-col justify-between text-[10px] font-mono text-[#8b949e] pr-1 pb-1 shrink-0">
+                  <span>Mon</span>
+                  <span>Wed</span>
+                  <span>Fri</span>
                 </div>
-                <div className="flex gap-[4px]">
-                  {heatmapWeeks.map((week, wIdx) => (
-                    <div key={wIdx} className="flex flex-col gap-[4px] flex-1">
-                      {week.map((day) => (
-                        <div
-                          key={day.date}
-                          title={`${day.date}: ${day.count} run${day.count === 1 ? "" : "s"}`}
-                          className="w-full aspect-square rounded-[3px]"
-                          style={{ backgroundColor: levelColor(day.count) }}
-                        />
-                      ))}
-                    </div>
-                  ))}
+
+                <div className="flex-1 space-y-1.5">
+                  <div className="flex justify-between text-[11px] font-mono text-[#8b949e] px-0.5">
+                    {MONTHS.map((m) => (
+                      <span key={m}>{m}</span>
+                    ))}
+                  </div>
+                  <div className="flex gap-[3px]">
+                    {heatmapWeeks.map((week, wIdx) => (
+                      <div key={wIdx} className="flex flex-col gap-[3px] flex-1">
+                        {week.map((day) => (
+                          <div
+                            key={day.date}
+                            onMouseEnter={() => setHoveredDay(day)}
+                            onMouseLeave={() => setHoveredDay(null)}
+                            title={`${day.date}: ${day.count} run${day.count === 1 ? "" : "s"}`}
+                            className="w-full h-[11px] rounded-[2.5px] border border-transparent hover:border-[#f0f2f5]/50 transition"
+                            style={{ backgroundColor: levelColor(day.count) }}
+                          />
+                        ))}
+                      </div>
+                    ))}
+                  </div>
                 </div>
               </div>
             </div>
 
-            <div className="flex items-center justify-end gap-1.5 text-[11px] text-[#8b949e]">
+            <div className="flex items-center justify-end gap-1.5 text-[11px] font-mono text-[#8b949e]">
               <span>Less</span>
               {HEATMAP_LEVELS.map((c) => (
                 <span key={c} className="w-[10px] h-[10px] rounded-[2px]" style={{ backgroundColor: c }} />
@@ -288,12 +390,18 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
             </div>
           </section>
 
-          {/* 4 & 5. Languages You Use + SQL Progress by Topic */}
+          {/* 4 & 5. Languages + SQL Mastery */}
           <section className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <div className="p-5 rounded-[10px] bg-[#11141a] border border-[#232834] space-y-4">
-              <h2 className="text-[18px] font-semibold text-[#f0f2f5]">Languages you use</h2>
+            {/* Languages Used */}
+            <div className="p-5 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-4">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold text-[#f0f2f5]">Language Distribution</h2>
+                <span className="font-mono text-[11.5px] text-[#8b949e]">
+                  {effectiveStats.languages.length} runtime{effectiveStats.languages.length === 1 ? "" : "s"}
+                </span>
+              </div>
 
-              <div className="h-[10px] rounded-[5px] bg-[#181c24] overflow-hidden flex gap-[2px]">
+              <div className="h-[8px] rounded-full bg-[#181c24] overflow-hidden flex gap-[2px]">
                 {effectiveStats.languages.map((lang) => (
                   <div
                     key={lang.ext + lang.label}
@@ -307,52 +415,80 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
               </div>
 
               {effectiveStats.languages.length === 0 ? (
-                <div className="text-[13px] text-[#8b949e] py-4">
+                <div className="text-[13px] text-[#8b949e] py-6 text-center">
                   Run code or SQL queries to populate your language breakdown.
                 </div>
               ) : (
-                <div className="space-y-2.5">
-                  {effectiveStats.languages.map((lang) => (
-                    <div key={lang.ext + lang.label} className="flex items-center justify-between text-[13px]">
-                      <div className="flex items-center gap-3">
-                        <span
-                          className="w-[42px] h-[22px] rounded-[4px] font-mono text-[11px] font-semibold text-[#0a0c10] flex items-center justify-center"
-                          style={{ backgroundColor: getExtColor(lang.ext) }}
-                        >
-                          {lang.ext}
-                        </span>
-                        <span className="text-[#f0f2f5] font-medium">{lang.label}</span>
+                <div className="space-y-2.5 pt-1">
+                  {effectiveStats.languages.map((lang) => {
+                    const pct = Math.round((lang.runs / totalLangRuns) * 100);
+                    return (
+                      <div key={lang.ext + lang.label} className="space-y-1">
+                        <div className="flex items-center justify-between text-[13px]">
+                          <div className="flex items-center gap-2.5">
+                            <FileTypeIcon filename={`sample${lang.ext}`} />
+                            <span className="text-[#f0f2f5] font-medium">{lang.label}</span>
+                            <span className="font-mono text-[11px] text-[#8b949e]">{lang.ext}</span>
+                          </div>
+                          <div className="flex items-center gap-3 font-mono text-[12px]">
+                            <span className="text-[#8b949e]">{lang.runs} runs</span>
+                            <span className="text-[#f0f2f5] w-9 text-right">{pct}%</span>
+                          </div>
+                        </div>
+                        <div className="h-[4px] rounded-full bg-[#181c24] overflow-hidden">
+                          <div
+                            className="h-full rounded-full"
+                            style={{
+                              width: `${pct}%`,
+                              backgroundColor: getExtColor(lang.ext),
+                            }}
+                          />
+                        </div>
                       </div>
-                      <span className="font-mono text-[#8b949e]">{lang.runs} runs</span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
 
-            <div className="p-5 rounded-[10px] bg-[#11141a] border border-[#232834] space-y-4">
+            {/* SQL Mastery */}
+            <div className="p-5 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-4">
               <div className="flex items-center justify-between">
-                <h2 className="text-[18px] font-semibold text-[#f0f2f5]">SQL progress by topic</h2>
-                <span className="font-mono text-[12px] text-[#8b949e]">
-                  {totalTopicSolved} of {totalTopicCount}
-                </span>
+                <h2 className="text-[15px] font-semibold text-[#f0f2f5]">SQL Progress by Topic</h2>
+                <button
+                  type="button"
+                  onClick={() => setActiveScreen("practice")}
+                  className="text-[12px] font-medium text-[#F2B441] hover:underline inline-flex items-center gap-1"
+                >
+                  Open Practice <ExternalLink className="w-3 h-3" />
+                </button>
               </div>
 
-              <div className="space-y-3.5">
+              <div className="space-y-3">
                 {effectiveStats.topic_progress.map((tp) => {
                   const pct = tp.total > 0 ? Math.round((tp.solved / tp.total) * 100) : 0;
+                  const done = tp.total > 0 && tp.solved >= tp.total;
                   return (
-                    <div key={tp.topic} className="grid grid-cols-12 items-center gap-3 text-[13px]">
-                      <span className="col-span-5 text-[#f0f2f5] truncate">{tp.topic}</span>
-                      <div className="col-span-5 h-[6px] rounded-full bg-[#181c24] overflow-hidden">
+                    <div key={tp.topic} className="space-y-1">
+                      <div className="flex items-center justify-between text-[12.5px]">
+                        <span className="text-[#f0f2f5] flex items-center gap-2 truncate">
+                          <span
+                            className={`w-2 h-2 rounded-full shrink-0 ${
+                              done ? "bg-[#72D690]" : "bg-[#232834]"
+                            }`}
+                          />
+                          <span className="truncate">{tp.topic}</span>
+                        </span>
+                        <span className="font-mono text-[11.5px] text-[#8b949e] shrink-0">
+                          {tp.solved} / {tp.total}
+                        </span>
+                      </div>
+                      <div className="h-[5px] rounded-full bg-[#181c24] overflow-hidden">
                         <div
-                          className="h-full rounded-full bg-[#4FD1B8]"
+                          className="h-full rounded-full bg-[#4FD1B8] transition-all"
                           style={{ width: `${pct}%` }}
                         />
                       </div>
-                      <span className="col-span-2 text-right font-mono text-[12px] text-[#8b949e]">
-                        {tp.solved} / {tp.total}
-                      </span>
                     </div>
                   );
                 })}
@@ -360,47 +496,122 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
             </div>
           </section>
 
-          {/* 6. Recent Activity */}
-          <section className="p-5 rounded-[10px] bg-[#11141a] border border-[#232834] space-y-3">
-            <h2 className="text-[18px] font-semibold text-[#f0f2f5]">Recent activity</h2>
+          {/* 6. Recent Activity & Workspaces Grid */}
+          <section className="grid grid-cols-1 lg:grid-cols-3 gap-6">
+            {/* Recent Executions (2 columns) */}
+            <div className="lg:col-span-2 p-5 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <h2 className="text-[15px] font-semibold text-[#f0f2f5]">Recent Executions</h2>
+                <div className="flex items-center gap-1 bg-[#0a0c10] p-0.5 rounded-[6px] border border-[#232834]">
+                  {(["all", "passed", "failed"] as const).map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      onClick={() => setActivityFilter(f)}
+                      className={`px-2.5 py-0.5 rounded-[4px] text-[11px] capitalize font-medium transition ${
+                        activityFilter === f
+                          ? "bg-[#F2B441] text-[#0a0c10]"
+                          : "text-[#8b949e] hover:text-[#f0f2f5]"
+                      }`}
+                    >
+                      {f}
+                    </button>
+                  ))}
+                </div>
+              </div>
 
-            {effectiveStats.recent_activity.length === 0 ? (
-              <div className="text-[13px] text-[#8b949e] py-3">
-                No recent runs or SQL challenge attempts yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-[#232834]">
-                {effectiveStats.recent_activity.map((act) => (
-                  <div key={act.id} className="py-3 flex items-center justify-between gap-4 text-[13px]">
-                    <div className="flex items-center gap-3 min-w-0">
-                      <span
-                        className="w-[42px] h-[22px] rounded-[4px] font-mono text-[11px] font-semibold text-[#0a0c10] flex items-center justify-center shrink-0"
-                        style={{ backgroundColor: getExtColor(act.ext) }}
-                      >
-                        {act.ext}
-                      </span>
-                      <span className="text-[#f0f2f5] truncate">{act.title}</span>
+              {filteredActivity.length === 0 ? (
+                <div className="text-[13px] text-[#8b949e] py-6 text-center">
+                  No matching runs in this view.
+                </div>
+              ) : (
+                <div className="divide-y divide-[#232834]">
+                  {filteredActivity.map((act) => (
+                    <div
+                      key={act.id}
+                      className="py-2.5 flex items-center justify-between gap-3 text-[13px] hover:bg-[#181c24]/40 px-2 rounded-[6px] transition"
+                    >
+                      <div className="flex items-center gap-3 min-w-0">
+                        <FileTypeIcon filename={`file${act.ext}`} />
+                        <span className="font-mono text-[12.5px] text-[#f0f2f5] truncate">
+                          {act.title}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-4 shrink-0">
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono ${
+                            act.ok
+                              ? "bg-[#72D690]/10 text-[#72D690]"
+                              : "bg-[#FF7A8A]/10 text-[#FF7A8A]"
+                          }`}
+                        >
+                          {act.ok ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : (
+                            <XCircle className="w-3 h-3" />
+                          )}
+                          {act.outcome}
+                        </span>
+                        <span className="text-[11.5px] font-mono text-[#8b949e] w-14 text-right">
+                          {act.created_at.includes("T")
+                            ? new Date(act.created_at).toLocaleDateString("en-GB", {
+                                day: "2-digit",
+                                month: "short",
+                              })
+                            : act.created_at}
+                        </span>
+                      </div>
                     </div>
-                    <div className="flex items-center gap-6 shrink-0">
-                      <span
-                        className="font-mono text-[12px]"
-                        style={{ color: act.ok ? "#8b949e" : "#FF7A8A" }}
-                      >
-                        {act.outcome}
-                      </span>
-                      <span className="text-[12px] text-[#8b949e] w-14 text-right">
-                        {act.created_at.includes("T")
-                          ? new Date(act.created_at).toLocaleDateString("en-GB", {
-                              day: "2-digit",
-                              month: "short",
-                            })
-                          : act.created_at}
-                      </span>
-                    </div>
-                  </div>
-                ))}
+                  ))}
+                </div>
+              )}
+            </div>
+
+            {/* Active Projects Card (1 column) */}
+            <div className="p-5 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-[15px] font-semibold text-[#f0f2f5]">Projects</h2>
+                <span className="font-mono text-[11.5px] text-[#8b949e]">
+                  {projects.length} total
+                </span>
               </div>
-            )}
+
+              {projects.length === 0 ? (
+                <div className="py-6 text-center space-y-2.5">
+                  <p className="text-[12.5px] text-[#8b949e]">No cloud projects saved yet.</p>
+                  <button
+                    type="button"
+                    onClick={() => setActiveScreen("editor")}
+                    className="px-3 py-1.5 rounded-[6px] bg-[#181c24] hover:bg-[#232834] border border-[#232834] text-[12px] text-[#f0f2f5]"
+                  >
+                    Launch Workspace
+                  </button>
+                </div>
+              ) : (
+                <div className="space-y-2">
+                  {projects.slice(0, 6).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      onClick={() => {
+                        void loadProject(p.id).then(() => setActiveScreen("editor"));
+                      }}
+                      className="w-full p-2.5 rounded-[8px] bg-[#0a0c10] hover:bg-[#181c24] border border-[#232834] text-left flex items-center justify-between gap-2 transition"
+                    >
+                      <div className="min-w-0">
+                        <div className="text-[13px] font-medium text-[#f0f2f5] truncate">
+                          {p.name}
+                        </div>
+                        <div className="text-[11px] font-mono text-[#8b949e] mt-0.5">
+                          {p.workspace_type} • {p.default_language || "multi"}
+                        </div>
+                      </div>
+                      <ExternalLink className="w-3.5 h-3.5 text-[#8b949e] shrink-0" />
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </section>
         </div>
       </main>
@@ -408,24 +619,33 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   );
 }
 
-function StatCell({
-  value,
+function KpiCard({
+  icon,
   label,
-  amber = false,
+  value,
+  sub,
+  highlight = false,
 }: {
-  value: number;
+  icon: React.ReactNode;
   label: string;
-  amber?: boolean;
+  value: string | number;
+  sub: string;
+  highlight?: boolean;
 }) {
   return (
-    <div className="p-5 space-y-1">
+    <div className="p-4 rounded-[12px] bg-[#11141a] border border-[#232834] space-y-2">
+      <div className="flex items-center justify-between text-[12px] font-medium text-[#8b949e]">
+        <span>{label}</span>
+        {icon}
+      </div>
       <div
-        className="font-mono text-[28px] font-semibold leading-none"
-        style={{ color: amber ? "#F2B441" : "#f0f2f5" }}
+        className={`font-mono text-[26px] font-semibold leading-none ${
+          highlight ? "text-[#F2B441]" : "text-[#f0f2f5]"
+        }`}
       >
         {value}
       </div>
-      <div className="text-[13px] text-[#8b949e]">{label}</div>
+      <div className="text-[11.5px] text-[#8b949e] truncate">{sub}</div>
     </div>
   );
 }
