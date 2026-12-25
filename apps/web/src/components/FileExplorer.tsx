@@ -211,6 +211,12 @@ export function FileExplorer() {
   }, [selectedFolderPath, activeFilePath]);
 
   const startCreate = (mode: "file" | "folder", folderPrefix: string) => {
+    if (creatingMode === mode && createInFolder === folderPrefix) {
+      setCreatingMode(null);
+      setNewItemName("");
+      setMenuOpen(false);
+      return;
+    }
     setRootExpanded(true);
     if (folderPrefix) {
       setExpandedFolders((prev) => ({ ...prev, [folderPrefix]: true }));
@@ -359,6 +365,10 @@ export function FileExplorer() {
             autoFocus
             value={newItemName}
             onChange={(e) => setNewItemName(e.target.value)}
+            onBlur={() => {
+              setCreatingMode(null);
+              setNewItemName("");
+            }}
             onKeyDown={(e) => {
               if (e.key === "Escape") {
                 setCreatingMode(null);
@@ -640,6 +650,7 @@ export function FileExplorer() {
         <div ref={menuRef} className="relative flex items-center gap-0.5">
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => startCreate("file", targetFolderForToolbar)}
             title="New File..."
             className="p-1 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
@@ -648,6 +659,7 @@ export function FileExplorer() {
           </button>
           <button
             type="button"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => startCreate("folder", targetFolderForToolbar)}
             title="New Folder..."
             className="p-1 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
