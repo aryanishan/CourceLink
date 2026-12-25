@@ -5,6 +5,7 @@ import { ArrowRight, Bug, CheckCircle2, Code2, Shield, Star, Terminal, X } from 
 import { AppSidebar } from "@/components/AppSidebar";
 import { CourceLinkLogo } from "@/components/CourceLinkLogo";
 import { HomeFeatureVideo } from "@/components/HomeFeatureVideo";
+import { ScrollProgressBar } from "@/components/ScrollProgressBar";
 import { CLIENT_LANGUAGE_REGISTRY } from "@/lib/languageRegistry";
 import {
   getExtColor,
@@ -201,6 +202,9 @@ export function HomeScreen({ onOpenNewProject, onOpenAuthModal }: HomeScreenProp
             </button>
           </div>
         )}
+
+        {/* Top Scroll Reading Progress Bar */}
+        <ScrollProgressBar containerRef={mainScrollRef} />
 
         <div className="flex-1 flex min-h-0 overflow-hidden">
           {/* Main Long-Scroll Editorial Column */}
