@@ -8,7 +8,7 @@ export interface AnsiSegment {
   dim?: boolean;
   italic?: boolean;
   underline?: boolean;
-  isUrl?: boolean;
+  href?: string;
 }
 
 const ANSI_16: Record<number, string> = {
@@ -65,7 +65,6 @@ function color256(n: number): string | undefined {
   return `rgb(${step(r)},${step(g)},${step(b)})`;
 }
 
-// Collapse standalone '\r' overwrites per line so progress spinners never leave raw artifacts
 function normalizeCarriageReturns(input: string): string {
   const norm = input.replace(/\r\n/g, "\n");
   if (!norm.includes("\r")) return norm;
@@ -87,42 +86,25 @@ function normalizeCarriageReturns(input: string): string {
     .join("\n");
 }
 
-// Strip non-SGR terminal control sequences (OSC titles, hyperlinks, cursor movement) cleanly
 function stripNonSgrEscapes(text: string): string {
   return text
-    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "") // OSC sequences
-    .replace(/\x1b\[[0-9;?]*[A-LN-Za-ln-z~]/g, (seq) => (seq.endsWith("m") ? seq : "")) // Non-m CSI
-    .replace(/\x1b[\(\)][AB012]/g, ""); // Charset selectors
+    .replace(/\x1b\][^\x07\x1b]*(?:\x07|\x1b\\)/g, "")
+    .replace(/\x1b\[[0-9;?]*[A-LN-Za-ln-z~]/g, (seq) => (seq.endsWith("m") ? seq : ""))
+    .replace(/\x1b[\(\)][AB012]/g, "");
 }
 
-const URL_REGEX = /(https?:\/\/[^\s"'<>()]+[^\s"'<>().,;:!?])/g;
+const URL_REGEX = /https?:\/\/[^\s"'<>()]+/g;
 
-function splitUrls(seg: AnsiSegment): AnsiSegment[] {
-  if (!seg.text.includes("http://") && !seg.text.includes("https://")) {
-    return [seg];
-  }
-  const out: AnsiSegment[] = [];
-  let last = 0;
-  URL_REGEX.lastIndex = 0;
-  let match: RegExpExecArray | null;
-  while ((match = URL_REGEX.exec(seg.text)) !== null) {
-    if (match.index > last) {
-      out.push({ ...seg, text: seg.text.slice(last, match.index) });
-    }
-    out.push({ ...seg, text: match[0], isUrl: true, underline: true });
-    last = match.index + match[0].length;
-  }
-  if (last < seg.text.length) {
-    out.push({ ...seg, text: seg.text.slice(last) });
-  }
-  return out;
+function cleanTrailingPunct(rawUrl: string): string {
+  return rawUrl.replace(/[.,;!?)]+$/, "");
 }
 
 export function parseAnsiSegments(raw: string, baseFg?: string): AnsiSegment[] {
   if (!raw) return [];
   const cleaned = normalizeCarriageReturns(stripNonSgrEscapes(raw));
 
-  const segments: AnsiSegment[] = [];
+  const styledParts: { seg: AnsiSegment; start: number; end: number }[] = [];
+  let plainText = "";
   let fg: string | undefined = baseFg;
   let bg: string | undefined;
   let bold = false;
@@ -134,25 +116,20 @@ export function parseAnsiSegments(raw: string, baseFg?: string): AnsiSegment[] {
   let lastIdx = 0;
   let m: RegExpExecArray | null;
 
-  const pushText = (txt: string) => {
+  const pushStyled = (txt: string) => {
     if (!txt) return;
-    const baseSeg: AnsiSegment = {
-      text: txt,
-      fg,
-      bg,
-      bold,
-      dim,
-      italic,
-      underline,
-    };
-    for (const s of splitUrls(baseSeg)) {
-      segments.push(s);
-    }
+    const start = plainText.length;
+    plainText += txt;
+    styledParts.push({
+      seg: { text: txt, fg, bg, bold, dim, italic, underline },
+      start,
+      end: plainText.length,
+    });
   };
 
   while ((m = sgrRegex.exec(cleaned)) !== null) {
     if (m.index > lastIdx) {
-      pushText(cleaned.slice(lastIdx, m.index));
+      pushStyled(cleaned.slice(lastIdx, m.index));
     }
     const rawParams = m[1];
     const codes = rawParams === "" ? [0] : rawParams.split(";").map((x) => parseInt(x, 10) || 0);
@@ -211,8 +188,64 @@ export function parseAnsiSegments(raw: string, baseFg?: string): AnsiSegment[] {
   }
 
   if (lastIdx < cleaned.length) {
-    pushText(cleaned.slice(lastIdx));
+    pushStyled(cleaned.slice(lastIdx));
   }
 
-  return segments;
+  // Detect URLs across styled segment boundaries (e.g. http://localhost: + bold 5173 + /)
+  if (!plainText.includes("http://") && !plainText.includes("https://")) {
+    return styledParts.map((p) => p.seg);
+  }
+
+  const urls: { start: number; end: number; href: string }[] = [];
+  URL_REGEX.lastIndex = 0;
+  let um: RegExpExecArray | null;
+  while ((um = URL_REGEX.exec(plainText)) !== null) {
+    const cleanUrl = cleanTrailingPunct(um[0]);
+    if (cleanUrl) {
+      urls.push({ start: um.index, end: um.index + cleanUrl.length, href: cleanUrl });
+    }
+  }
+  if (urls.length === 0) {
+    return styledParts.map((p) => p.seg);
+  }
+
+  // Split styled parts cleanly around URL ranges (O(S + U))
+  const result: AnsiSegment[] = [];
+  let uIdx = 0;
+
+  for (const part of styledParts) {
+    let cursor = part.start;
+    while (cursor < part.end) {
+      while (uIdx < urls.length && urls[uIdx].end <= cursor) {
+        uIdx++;
+      }
+      if (uIdx >= urls.length || urls[uIdx].start >= part.end) {
+        result.push({
+          ...part.seg,
+          text: plainText.slice(cursor, part.end),
+        });
+        break;
+      }
+      const u = urls[uIdx];
+      if (u.start > cursor) {
+        const splitAt = Math.min(u.start, part.end);
+        result.push({
+          ...part.seg,
+          text: plainText.slice(cursor, splitAt),
+        });
+        cursor = splitAt;
+      } else {
+        const splitAt = Math.min(u.end, part.end);
+        result.push({
+          ...part.seg,
+          text: plainText.slice(cursor, splitAt),
+          underline: true,
+          href: u.href,
+        });
+        cursor = splitAt;
+      }
+    }
+  }
+
+  return result;
 }
