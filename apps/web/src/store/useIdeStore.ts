@@ -2267,22 +2267,27 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
   stopExecution: async () => {
     const jobId = get().activeJobId;
+    const activeSess = get().terminalSessions.find((t) => t.id === get().activeTerminalId);
     if (activeEventSource) {
       activeEventSource.close();
       activeEventSource = null;
     }
-    if (jobId) {
-      await api.cancelExecution(jobId).catch(() => {});
+    if (activeSess?.isBusy || jobId) {
+      get().appendToActiveTerminal("^C\n", "info");
     }
-    set({
+    set((s) => ({
       isRunningCode: false,
       isDebugging: false,
       debugPaused: false,
       debugActiveLine: null,
       activeJobId: null,
       execStatus: "cancelled",
-      debugSummary: get().debugSteps.length > 0 ? "Debug session stopped." : get().debugSummary,
-    });
+      terminalSessions: s.terminalSessions.map((t) => ({ ...t, isBusy: false })),
+      debugSummary: s.debugSteps.length > 0 ? "Debug session stopped." : s.debugSummary,
+    }));
+    if (jobId) {
+      await api.cancelExecution(jobId).catch(() => {});
+    }
   },
 
   // --- SQL Lab ---
