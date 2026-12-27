@@ -2317,6 +2317,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         ? `gcc -std=c17 -O2 "${activeFilePath}" -o app_out.exe; .\\app_out.exe`
         : det.language.language_id === "python"
         ? `python -I "${activeFilePath}"`
+        : det.language.language_id === "jupyter"
+        ? `python -m jupyter "${activeFilePath}"`
         : det.language.language_id === "java"
         ? `javac "${execTargetPath}"; java ${execTargetPath.split("/").pop()?.replace(/\.java$/i, "")}`
         : det.language.language_id === "go"
