@@ -3,6 +3,9 @@ package execution
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -34,9 +37,15 @@ type activeJob struct {
 	cancel      context.CancelFunc
 	stdinPipe   io.WriteCloser
 	pid         int
+	shellKey    string
 	mu          sync.RWMutex
 	subscribers map[chan StreamEvent]struct{}
 	history     []StreamEvent
+}
+
+type cachedRoot struct {
+	rootDir       string
+	verifiedLocal bool
 }
 
 type Manager struct {
@@ -45,6 +54,11 @@ type Manager struct {
 	mu            sync.RWMutex
 	jobs          map[string]*activeJob
 	userActiveCnt map[string]int
+	termRootCache sync.Map // key: "userID|projectID" -> cachedRoot
+	shellsMu      sync.Mutex
+	shells        map[string]*warmShell
+	pchMu         sync.Mutex
+	binCacheMu    sync.Mutex
 }
 
 func NewManager(cfg config.Config, st *store.Store) *Manager {
@@ -53,6 +67,7 @@ func NewManager(cfg config.Config, st *store.Store) *Manager {
 		store:         st,
 		jobs:          make(map[string]*activeJob),
 		userActiveCnt: make(map[string]int),
+		shells:        make(map[string]*warmShell),
 	}
 }
 
@@ -171,9 +186,15 @@ func (m *Manager) CancelJob(jobID, userID string) (models.ExecutionJob, error) {
 	owner := aj.job.UserID
 	sp := aj.stdinPipe
 	pid := aj.pid
+	sKey := aj.shellKey
 	aj.mu.RUnlock()
 	if owner != userID {
 		return models.ExecutionJob{}, store.ErrNotFound
+	}
+	if sKey != "" {
+		m.interruptWarmShell(sKey, aj)
+		aj.cancel()
+		return m.GetJob(jobID, userID)
 	}
 	if sp != nil {
 		_ = sp.Close()
@@ -369,6 +390,12 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 		m.finishJob(aj, "failed", 1, start, "", err.Error())
 		return
 	}
+	if lang.LanguageID == "cpp" && !debugMode && len(compileArgs) > 0 && strings.Contains(targetContent, "bits/stdc++.h") {
+		if pchInc := m.ensureCppBitsPCH(compileArgs[0]); pchInc != "" {
+			// Inject -I <pchInc> right after compiler executable so #include <bits/stdc++.h> hits .gch
+			compileArgs = append([]string{compileArgs[0], "-I", pchInc}, compileArgs[1:]...)
+		}
+	}
 	if debugMode {
 		aj.emit(StreamEvent{
 			Type:   "debug",
@@ -381,30 +408,48 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 	var combinedStdout, combinedStderr bytes.Buffer
 
 	if len(compileArgs) > 0 {
-		aj.mu.Lock()
-		aj.job.Status = "compiling"
-		aj.mu.Unlock()
-		aj.emit(StreamEvent{Type: "status", Status: "compiling", Payload: "Compiling " + targetClean + "..."})
-
-		cmd := exec.CommandContext(ctx, compileArgs[0], compileArgs[1:]...)
-		if compileDir != "" {
-			cmd.Dir = compileDir
-		} else {
-			cmd.Dir = workDir
-		}
-		cmd.Env = sandboxedEnv(workDir)
-		var compOut, compErr bytes.Buffer
-		cmd.Stdout = &limitedWriter{buf: &compOut, max: m.cfg.ExecMaxOutputBytes}
-		cmd.Stderr = &limitedWriter{buf: &compErr, max: m.cfg.ExecMaxOutputBytes}
-		if err := cmd.Run(); err != nil {
-			status, code := classifyExecErr(ctx, err)
-			errMsg := strings.TrimSpace(compErr.String() + "\n" + compOut.String())
-			if errMsg == "" {
-				errMsg = err.Error()
+		cacheHit := false
+		var cacheKeyPath string
+		if !debugMode && len(runCmd) > 0 && (lang.LanguageID == "cpp" || lang.LanguageID == "c" || lang.LanguageID == "rust") {
+			if cPath, ok := m.lookupOrComputeBinCachePath(lang.LanguageID, compileArgs, files, targetAbs, runCmd[0]); ok {
+				cacheKeyPath = cPath
+				if info, sErr := os.Stat(cacheKeyPath); sErr == nil && !info.IsDir() && info.Size() > 0 {
+					if cpErr := copyFile(cacheKeyPath, runCmd[0]); cpErr == nil {
+						cacheHit = true
+					}
+				}
 			}
-			aj.emit(StreamEvent{Type: "stderr", Payload: errMsg})
-			m.finishJob(aj, status, code, start, "", errMsg)
-			return
+		}
+
+		if !cacheHit {
+			aj.mu.Lock()
+			aj.job.Status = "compiling"
+			aj.mu.Unlock()
+			aj.emit(StreamEvent{Type: "status", Status: "compiling", Payload: "Compiling " + targetClean + "..."})
+
+			cmd := exec.CommandContext(ctx, compileArgs[0], compileArgs[1:]...)
+			if compileDir != "" {
+				cmd.Dir = compileDir
+			} else {
+				cmd.Dir = workDir
+			}
+			cmd.Env = sandboxedEnv(workDir)
+			var compOut, compErr bytes.Buffer
+			cmd.Stdout = &limitedWriter{buf: &compOut, max: m.cfg.ExecMaxOutputBytes}
+			cmd.Stderr = &limitedWriter{buf: &compErr, max: m.cfg.ExecMaxOutputBytes}
+			if err := cmd.Run(); err != nil {
+				status, code := classifyExecErr(ctx, err)
+				errMsg := strings.TrimSpace(compErr.String() + "\n" + compOut.String())
+				if errMsg == "" {
+					errMsg = err.Error()
+				}
+				aj.emit(StreamEvent{Type: "stderr", Payload: errMsg})
+				m.finishJob(aj, status, code, start, "", errMsg)
+				return
+			}
+			if cacheKeyPath != "" && len(runCmd) > 0 {
+				_ = m.storeBinCache(cacheKeyPath, runCmd[0])
+			}
 		}
 	}
 
@@ -603,10 +648,9 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 		if gpp == "" {
 			return nil, "", nil, errors.New("managed C++ compiler (g++/clang++) not available on host")
 		}
-		opt := "-O2"
+		opt := "-O0"
 		extra := []string{}
 		if debugMode {
-			opt = "-O0"
 			extra = append(extra, "-g")
 		}
 		args := append([]string{gpp, "-std=c++20", opt, "-Wall"}, extra...)
@@ -617,10 +661,9 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 		if gcc == "" {
 			return nil, "", nil, errors.New("managed C compiler (gcc/clang) not available on host")
 		}
-		opt := "-O2"
+		opt := "-O0"
 		extra := []string{}
 		if debugMode {
-			opt = "-O0"
 			extra = append(extra, "-g")
 		}
 		args := append([]string{gcc, "-std=c17", opt, "-Wall"}, extra...)
@@ -696,27 +739,44 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 	}
 }
 
+var (
+	binaryCache      sync.Map
+	extraDirsOnce    sync.Once
+	cachedExtraDirs  []string
+	cachedHostBases  []string
+	hostBasesOnce    sync.Once
+)
+
 func extraToolchainDirs() []string {
-	var dirs []string
-	if os.PathSeparator == '\\' {
-		dirs = append(dirs,
-			`C:\Program Files\Go\bin`,
-			`C:\Program Files\nodejs`,
-			`C:\msys64\ucrt64\bin`,
-			`C:\Program Files\Common Files\Oracle\Java\javapath`,
-		)
-		if up := os.Getenv("USERPROFILE"); up != "" {
-			dirs = append(dirs, filepath.Join(up, "go", "bin"))
+	extraDirsOnce.Do(func() {
+		var dirs []string
+		if os.PathSeparator == '\\' {
+			dirs = append(dirs,
+				`C:\Program Files\Go\bin`,
+				`C:\Program Files\nodejs`,
+				`C:\msys64\ucrt64\bin`,
+				`C:\Program Files\Common Files\Oracle\Java\javapath`,
+			)
+			if up := os.Getenv("USERPROFILE"); up != "" {
+				dirs = append(dirs, filepath.Join(up, "go", "bin"))
+			}
+		} else {
+			dirs = append(dirs, "/usr/local/go/bin", "/opt/homebrew/bin", "/usr/local/bin")
 		}
-	} else {
-		dirs = append(dirs, "/usr/local/go/bin", "/opt/homebrew/bin", "/usr/local/bin")
-	}
-	return dirs
+		cachedExtraDirs = dirs
+	})
+	return cachedExtraDirs
 }
 
 func findFirstBinary(candidates ...string) string {
 	for _, c := range candidates {
+		if cached, ok := binaryCache.Load(c); ok {
+			if p, _ := cached.(string); p != "" {
+				return p
+			}
+		}
 		if p, err := exec.LookPath(c); err == nil {
+			binaryCache.Store(c, p)
 			return p
 		}
 		for _, d := range extraToolchainDirs() {
@@ -725,12 +785,14 @@ func findFirstBinary(candidates ...string) string {
 				for _, ext := range []string{".exe", ".cmd", ".bat"} {
 					full := filepath.Join(d, name+ext)
 					if info, err := os.Stat(full); err == nil && !info.IsDir() {
+						binaryCache.Store(c, full)
 						return full
 					}
 				}
 			} else {
 				full := filepath.Join(d, name)
 				if info, err := os.Stat(full); err == nil && !info.IsDir() {
+					binaryCache.Store(c, full)
 					return full
 				}
 			}
@@ -903,6 +965,7 @@ func (w *limitedWriter) Write(p []byte) (int, error) {
 type TerminalRequest struct {
 	UserID    string
 	ProjectID string
+	SessionID string
 	Shell     string // powershell | cmd
 	CwdRel    string
 	Command   string
@@ -1030,14 +1093,28 @@ func directoryMatchesWorkspaceAnchors(dir string, files []models.ProjectFile) bo
 }
 
 func (m *Manager) resolveTerminalWorkspaceRoot(req TerminalRequest) (string, bool, error) {
+	cacheKey := req.UserID + "|" + strings.TrimSpace(req.ProjectID)
+	if v, ok := m.termRootCache.Load(cacheKey); ok {
+		if cr, ok2 := v.(cachedRoot); ok2 {
+			if info, err := os.Stat(cr.rootDir); err == nil && info.IsDir() {
+				if !cr.verifiedLocal || len(req.Files) == 0 || directoryMatchesWorkspaceAnchors(cr.rootDir, req.Files) {
+					return cr.rootDir, cr.verifiedLocal, nil
+				}
+			}
+			m.termRootCache.Delete(cacheKey)
+		}
+	}
+
 	projRaw := strings.TrimSpace(req.ProjectID)
 	if projRaw != "" && !strings.ContainsAny(projRaw, `/\:`) && projRaw != "." && projRaw != ".." && len(req.Files) > 0 {
 		for _, base := range hostCandidateBases() {
 			cand := filepath.Join(base, projRaw)
 			if filepath.Base(base) == projRaw && directoryMatchesWorkspaceAnchors(base, req.Files) {
+				m.termRootCache.Store(cacheKey, cachedRoot{rootDir: base, verifiedLocal: true})
 				return base, true, nil
 			}
 			if info, err := os.Stat(cand); err == nil && info.IsDir() && directoryMatchesWorkspaceAnchors(cand, req.Files) {
+				m.termRootCache.Store(cacheKey, cachedRoot{rootDir: cand, verifiedLocal: true})
 				return cand, true, nil
 			}
 		}
@@ -1047,6 +1124,7 @@ func (m *Manager) resolveTerminalWorkspaceRoot(req TerminalRequest) (string, boo
 	if err := os.MkdirAll(rootDir, 0o755); err != nil {
 		return "", false, err
 	}
+	m.termRootCache.Store(cacheKey, cachedRoot{rootDir: rootDir, verifiedLocal: false})
 	return rootDir, false, nil
 }
 
@@ -1076,6 +1154,7 @@ func syncWorkspaceFiles(rootDir string, files []models.ProjectFile, verifiedLoca
 
 // SubmitTerminalCommand starts an interactive streaming shell job in the user's workspace directory
 // supporting real-time SSE output and interactive stdin via WriteStdin.
+// When SessionID is provided, it reuses a persistent warm shell process for zero-delay command execution.
 func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJob, error) {
 	cmdText := strings.TrimSpace(req.Command)
 	if cmdText == "" {
@@ -1086,7 +1165,9 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 	if err != nil {
 		return models.ExecutionJob{}, err
 	}
-	syncWorkspaceFiles(rootDir, req.Files, verifiedLocal)
+	if len(req.Files) > 0 {
+		syncWorkspaceFiles(rootDir, req.Files, verifiedLocal)
+	}
 
 	cleanCwd := ""
 	if strings.TrimSpace(req.CwdRel) != "" {
@@ -1135,6 +1216,11 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 	m.mu.Lock()
 	m.jobs[job.ID] = aj
 	m.mu.Unlock()
+
+	if strings.TrimSpace(req.SessionID) != "" {
+		go m.runInWarmShell(ctx, aj, req, rootDir, workCwd)
+		return job, nil
+	}
 
 	go func() {
 		defer func() {
@@ -1627,4 +1713,568 @@ func buildSourceLineTrace(content, langID, stdoutStr string, breakpoints []int) 
 	}
 	b, _ := jsonMarshalTrace(steps)
 	return b
+}
+
+// --- Fast Persistent Warm Shell + C++ PCH + Compiled Binary Cache Helpers ---
+
+type warmShell struct {
+	key        string
+	shellKind  string // powershell | cmd | sh
+	rootDir    string
+	cmd        *exec.Cmd
+	pid        int
+	stdin      io.WriteCloser
+	mu         sync.Mutex
+	activeTok  string
+	activeJob  *activeJob
+	activeOut  bytes.Buffer
+	activeErr  bytes.Buffer
+	doneCh     chan int
+	closed     bool
+	lastCwdSet string
+}
+
+type warmStdinWriter struct {
+	ws *warmShell
+}
+
+func (w *warmStdinWriter) Write(p []byte) (int, error) {
+	w.ws.mu.Lock()
+	closed := w.ws.closed
+	sp := w.ws.stdin
+	w.ws.mu.Unlock()
+	if closed || sp == nil {
+		return 0, errors.New("terminal shell closed")
+	}
+	return sp.Write(p)
+}
+
+func (w *warmStdinWriter) Close() error {
+	return nil
+}
+
+func normalizeShellKind(raw string) string {
+	if strings.EqualFold(raw, "cmd") && os.PathSeparator == '\\' {
+		return "cmd"
+	}
+	if os.PathSeparator == '\\' {
+		if findFirstBinary("powershell", "pwsh") == "" {
+			return "cmd"
+		}
+		return "powershell"
+	}
+	return "sh"
+}
+
+func (m *Manager) WarmTerminal(req TerminalRequest) error {
+	rootDir, verifiedLocal, err := m.resolveTerminalWorkspaceRoot(req)
+	if err != nil {
+		return err
+	}
+	if len(req.Files) > 0 {
+		syncWorkspaceFiles(rootDir, req.Files, verifiedLocal)
+	}
+	if strings.TrimSpace(req.SessionID) == "" {
+		return nil
+	}
+	workCwd := rootDir
+	if strings.TrimSpace(req.CwdRel) != "" {
+		if c, sErr := store.SanitizeRelPath(req.CwdRel); sErr == nil {
+			cand := filepath.Join(rootDir, filepath.FromSlash(c))
+			if info, stErr := os.Stat(cand); stErr == nil && info.IsDir() {
+				workCwd = cand
+			}
+		}
+	}
+	_, err = m.getOrStartWarmShell(req.UserID, req.SessionID, req.Shell, rootDir, workCwd)
+	return err
+}
+
+func (m *Manager) getOrStartWarmShell(userID, sessionID, shellReq, rootDir, workCwd string) (*warmShell, error) {
+	kind := normalizeShellKind(shellReq)
+	key := userID + "|" + safeDirSegment(sessionID) + "|" + kind + "|" + rootDir
+
+	m.shellsMu.Lock()
+	existing := m.shells[key]
+	if existing != nil {
+		existing.mu.Lock()
+		alive := !existing.closed
+		existing.mu.Unlock()
+		if alive {
+			m.shellsMu.Unlock()
+			return existing, nil
+		}
+		delete(m.shells, key)
+	}
+	m.shellsMu.Unlock()
+
+	var cmd *exec.Cmd
+	switch kind {
+	case "cmd":
+		cmd = exec.Command("cmd", "/V:ON", "/Q")
+	case "powershell":
+		psBin := findFirstBinary("powershell", "pwsh")
+		if psBin == "" {
+			cmd = exec.Command("cmd", "/V:ON", "/Q")
+			kind = "cmd"
+		} else {
+			cmd = exec.Command(psBin, "-NoLogo", "-NoProfile", "-NonInteractive", "-Command", "-")
+		}
+	default:
+		cmd = exec.Command("sh")
+	}
+	cmd.Dir = workCwd
+	cmd.Env = sandboxedEnvWithBins(rootDir, workCwd)
+
+	stdinPipe, err := cmd.StdinPipe()
+	if err != nil {
+		return nil, err
+	}
+	stdoutPipe, err := cmd.StdoutPipe()
+	if err != nil {
+		_ = stdinPipe.Close()
+		return nil, err
+	}
+	stderrPipe, err := cmd.StderrPipe()
+	if err != nil {
+		_ = stdinPipe.Close()
+		return nil, err
+	}
+
+	if err := cmd.Start(); err != nil {
+		_ = stdinPipe.Close()
+		return nil, err
+	}
+
+	ws := &warmShell{
+		key:        key,
+		shellKind:  kind,
+		rootDir:    rootDir,
+		cmd:        cmd,
+		stdin:      stdinPipe,
+		lastCwdSet: workCwd,
+	}
+	if cmd.Process != nil {
+		ws.pid = cmd.Process.Pid
+	}
+
+	// Send one-time shell helper bootstrap + ready marker
+	readyTok := "READY" + strings.ReplaceAll(uuid.NewString(), "-", "")[:8]
+	readyCh := make(chan int, 1)
+	ws.activeTok = readyTok
+	ws.doneCh = readyCh
+
+	switch kind {
+	case "powershell":
+		initFn := "function __cl_run([string]$b64,[string]$tok){ $global:LASTEXITCODE=0; $c=[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($b64)); try{ Invoke-Expression $c } catch { [Console]::Error.WriteLine($_) } finally { $ec = if($null -eq $LASTEXITCODE){ if($?){0}else{1} } else { [int]$LASTEXITCODE }; [Console]::Out.WriteLine(\"__CL_DONE_${tok}__:${ec}\"); [Console]::Out.Flush() } }\n[Console]::Out.WriteLine(\"__CL_DONE_" + readyTok + "__:0\")\n"
+		_, _ = io.WriteString(stdinPipe, initFn)
+	case "cmd":
+		_, _ = io.WriteString(stdinPipe, "@echo off & echo __CL_DONE_"+readyTok+"__:0\r\n")
+	default:
+		_, _ = io.WriteString(stdinPipe, "printf '__CL_DONE_"+readyTok+"__:0\\n'\n")
+	}
+
+	go m.pumpWarmShellPipe(ws, stdoutPipe, false)
+	go m.pumpWarmShellPipe(ws, stderrPipe, true)
+	go func() {
+		_ = cmd.Wait()
+		ws.mu.Lock()
+		ws.closed = true
+		dch := ws.doneCh
+		ws.doneCh = nil
+		ws.mu.Unlock()
+		if dch != nil {
+			select {
+			case dch <- 1:
+			default:
+			}
+		}
+		m.shellsMu.Lock()
+		if m.shells[key] == ws {
+			delete(m.shells, key)
+		}
+		m.shellsMu.Unlock()
+	}()
+
+	// Wait briefly for initial ready handshake so first command has no banner leakage
+	select {
+	case <-readyCh:
+	case <-time.After(3 * time.Second):
+	}
+
+	ws.mu.Lock()
+	if ws.activeTok == readyTok {
+		ws.activeTok = ""
+		ws.doneCh = nil
+		ws.activeOut.Reset()
+		ws.activeErr.Reset()
+	}
+	ws.mu.Unlock()
+
+	m.shellsMu.Lock()
+	m.shells[key] = ws
+	m.shellsMu.Unlock()
+	return ws, nil
+}
+
+func (m *Manager) pumpWarmShellPipe(ws *warmShell, r io.Reader, isErr bool) {
+	buf := make([]byte, 4096)
+	var lineTail string
+	for {
+		n, err := r.Read(buf)
+		if n > 0 {
+			chunk := string(buf[:n])
+			ws.mu.Lock()
+			tok := ws.activeTok
+			aj := ws.activeJob
+			dch := ws.doneCh
+			if isErr {
+				if aj != nil {
+					if ws.activeErr.Len() < m.cfg.ExecMaxOutputBytes {
+						ws.activeErr.Write(buf[:n])
+					}
+					aj.emit(StreamEvent{Type: "stderr", Payload: chunk})
+				}
+				ws.mu.Unlock()
+			} else {
+				markerPrefix := ""
+				if tok != "" {
+					markerPrefix = "__CL_DONE_" + tok + "__:"
+				}
+				if markerPrefix == "" {
+					ws.mu.Unlock()
+				} else {
+					combined := lineTail + chunk
+					lineTail = ""
+					idx := strings.Index(combined, markerPrefix)
+					if idx >= 0 {
+						before := combined[:idx]
+						rest := combined[idx+len(markerPrefix):]
+						ec := 0
+						if nl := strings.IndexByte(rest, '\n'); nl >= 0 {
+							codeStr := strings.TrimSpace(strings.TrimSuffix(rest[:nl], "\r"))
+							if parsed, pErr := strconv.Atoi(codeStr); pErr == nil {
+								ec = parsed
+							}
+						} else {
+							codeStr := strings.TrimSpace(strings.TrimSuffix(rest, "\r"))
+							if parsed, pErr := strconv.Atoi(codeStr); pErr == nil {
+								ec = parsed
+							}
+						}
+						if before != "" && aj != nil {
+							if ws.activeOut.Len() < m.cfg.ExecMaxOutputBytes {
+								ws.activeOut.WriteString(before)
+							}
+							aj.emit(StreamEvent{Type: "stdout", Payload: before})
+						}
+						ws.activeTok = ""
+						ws.activeJob = nil
+						ws.doneCh = nil
+						ws.mu.Unlock()
+						if dch != nil {
+							select {
+							case dch <- ec:
+							default:
+							}
+						}
+					} else {
+						// Keep at most len(markerPrefix) bytes in lineTail in case sentinel splits across Read chunks
+						safeCut := len(combined) - len(markerPrefix)
+						if safeCut > 0 {
+							emitStr := combined[:safeCut]
+							lineTail = combined[safeCut:]
+							if emitStr != "" && aj != nil {
+								if ws.activeOut.Len() < m.cfg.ExecMaxOutputBytes {
+									ws.activeOut.WriteString(emitStr)
+								}
+								aj.emit(StreamEvent{Type: "stdout", Payload: emitStr})
+							}
+						} else {
+							lineTail = combined
+						}
+						ws.mu.Unlock()
+					}
+				}
+			}
+		}
+		if err != nil {
+			break
+		}
+	}
+}
+
+func (m *Manager) interruptWarmShell(shellKey string, targetJob *activeJob) {
+	m.shellsMu.Lock()
+	ws := m.shells[shellKey]
+	if ws != nil {
+		delete(m.shells, shellKey)
+	}
+	m.shellsMu.Unlock()
+	if ws == nil {
+		return
+	}
+	ws.mu.Lock()
+	dch := ws.doneCh
+	pid := ws.pid
+	ws.closed = true
+	if ws.activeJob == targetJob {
+		ws.activeJob = nil
+		ws.activeTok = ""
+		ws.doneCh = nil
+	}
+	ws.mu.Unlock()
+	if pid > 0 {
+		killProcessTree(pid)
+	}
+	if dch != nil {
+		select {
+		case dch <- 130:
+		default:
+		}
+	}
+}
+
+func (m *Manager) CloseAllShells() {
+	m.shellsMu.Lock()
+	all := make([]*warmShell, 0, len(m.shells))
+	for k, ws := range m.shells {
+		all = append(all, ws)
+		delete(m.shells, k)
+	}
+	m.shellsMu.Unlock()
+	for _, ws := range all {
+		ws.mu.Lock()
+		ws.closed = true
+		sp := ws.stdin
+		pid := ws.pid
+		ws.mu.Unlock()
+		if sp != nil {
+			_ = sp.Close()
+		}
+		if pid > 0 {
+			killProcessTree(pid)
+		}
+		if ws.cmd != nil && ws.cmd.Process != nil {
+			_, _ = ws.cmd.Process.Wait()
+		}
+	}
+}
+
+func (m *Manager) runInWarmShell(ctx context.Context, aj *activeJob, req TerminalRequest, rootDir, workCwd string) {
+	defer func() {
+		aj.cancel()
+		m.mu.Lock()
+		if m.userActiveCnt[aj.job.UserID] > 0 {
+			m.userActiveCnt[aj.job.UserID]--
+		}
+		m.mu.Unlock()
+	}()
+
+	start := time.Now()
+	ws, err := m.getOrStartWarmShell(req.UserID, req.SessionID, req.Shell, rootDir, workCwd)
+	if err != nil {
+		aj.emit(StreamEvent{Type: "stderr", Payload: err.Error()})
+		m.finishJob(aj, "failed", 1, start, "", err.Error())
+		return
+	}
+
+	tok := strings.ReplaceAll(uuid.NewString(), "-", "")[:10]
+	doneCh := make(chan int, 1)
+
+	ws.mu.Lock()
+	if ws.closed || ws.activeJob != nil {
+		ws.mu.Unlock()
+		// Fallback to isolated command if shell is currently busy with another job
+		aj.emit(StreamEvent{Type: "stderr", Payload: "terminal busy; run in another tab or stop current command"})
+		m.finishJob(aj, "failed", 1, start, "", "terminal busy")
+		return
+	}
+	needCd := ws.lastCwdSet != workCwd
+	ws.lastCwdSet = workCwd
+	ws.activeTok = tok
+	ws.activeJob = aj
+	ws.activeOut.Reset()
+	ws.activeErr.Reset()
+	ws.doneCh = doneCh
+	stdinPipe := ws.stdin
+	kind := ws.shellKind
+	sKey := ws.key
+	ws.mu.Unlock()
+
+	aj.mu.Lock()
+	aj.stdinPipe = &warmStdinWriter{ws: ws}
+	aj.shellKey = sKey
+	aj.mu.Unlock()
+
+	cmdLine := req.Command
+	var wire string
+	switch kind {
+	case "powershell":
+		fullCmd := cmdLine
+		if needCd {
+			escapedDir := strings.ReplaceAll(workCwd, "'", "''")
+			fullCmd = "Set-Location -LiteralPath '" + escapedDir + "'; " + cmdLine
+		}
+		b64 := base64.StdEncoding.EncodeToString([]byte(fullCmd))
+		wire = "__cl_run " + b64 + " " + tok + "\n"
+	case "cmd":
+		fullCmd := cmdLine
+		if needCd {
+			fullCmd = `cd /d "` + workCwd + `" & ` + cmdLine
+		}
+		wire = "(" + fullCmd + ") & call echo __CL_DONE_" + tok + "__:!ERRORLEVEL!\r\n"
+	default:
+		fullCmd := strings.ReplaceAll(cmdLine, "\r\n", "\n")
+		if needCd {
+			escapedDir := strings.ReplaceAll(workCwd, "'", "'\\''")
+			fullCmd = "cd '" + escapedDir + "' && " + fullCmd
+		}
+		wire = "{ " + fullCmd + "; }; printf '__CL_DONE_" + tok + "__:%d\\n' \"$?\"\n"
+	}
+
+	if _, wErr := io.WriteString(stdinPipe, wire); wErr != nil {
+		m.interruptWarmShell(sKey, aj)
+		aj.emit(StreamEvent{Type: "stderr", Payload: wErr.Error()})
+		m.finishJob(aj, "failed", 1, start, "", wErr.Error())
+		return
+	}
+
+	var exitCode int
+	status := "completed"
+	select {
+	case exitCode = <-doneCh:
+		if ctx.Err() != nil {
+			status, exitCode = classifyExecErr(ctx, ctx.Err())
+		} else if exitCode != 0 {
+			status = "failed"
+		}
+	case <-ctx.Done():
+		m.interruptWarmShell(sKey, aj)
+		status, exitCode = classifyExecErr(ctx, ctx.Err())
+	}
+
+	ws.mu.Lock()
+	outStr := ws.activeOut.String()
+	errStr := ws.activeErr.String()
+	ws.mu.Unlock()
+
+	aj.mu.Lock()
+	aj.stdinPipe = nil
+	aj.shellKey = ""
+	aj.mu.Unlock()
+
+	m.finishJob(aj, status, exitCode, start, outStr, errStr)
+}
+
+func (m *Manager) ensureCppBitsPCH(compilerBin string) string {
+	baseRoot := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "cpp_pch")
+	pchHeader := filepath.Join(baseRoot, "bits", "stdc++.h")
+	pchOut := pchHeader + ".gch"
+	if info, err := os.Stat(pchOut); err == nil && info.Size() > 0 {
+		return baseRoot
+	}
+
+	m.pchMu.Lock()
+	defer m.pchMu.Unlock()
+	if info, err := os.Stat(pchOut); err == nil && info.Size() > 0 {
+		return baseRoot
+	}
+
+	// Locate compiler's bits/stdc++.h
+	var srcHeader string
+	out, err := exec.Command(compilerBin, "-print-file-name=include").Output()
+	if err == nil {
+		incHint := strings.TrimSpace(string(out))
+		_ = incHint
+	}
+	compilerDir := filepath.Dir(filepath.Dir(compilerBin))
+	_ = filepath.WalkDir(filepath.Join(compilerDir, "include"), func(p string, d os.DirEntry, walkErr error) error {
+		if walkErr != nil || d == nil {
+			return nil
+		}
+		if !d.IsDir() && strings.EqualFold(d.Name(), "stdc++.h") && strings.Contains(filepath.ToSlash(p), "/bits/") {
+			srcHeader = p
+			return filepath.SkipAll
+		}
+		return nil
+	})
+	if srcHeader == "" {
+		// Linux fallback
+		_ = filepath.WalkDir("/usr/include", func(p string, d os.DirEntry, walkErr error) error {
+			if walkErr != nil || d == nil {
+				return nil
+			}
+			if !d.IsDir() && d.Name() == "stdc++.h" && strings.Contains(filepath.ToSlash(p), "/bits/") {
+				srcHeader = p
+				return filepath.SkipAll
+			}
+			return nil
+		})
+	}
+	if srcHeader == "" {
+		return ""
+	}
+
+	if err := os.MkdirAll(filepath.Dir(pchHeader), 0o755); err != nil {
+		return ""
+	}
+	if err := copyFile(srcHeader, pchHeader); err != nil {
+		return ""
+	}
+	buildCmd := exec.Command(compilerBin, "-std=c++20", "-O0", "-x", "c++-header", pchHeader, "-o", pchOut)
+	if err := buildCmd.Run(); err != nil {
+		_ = os.Remove(pchOut)
+		return ""
+	}
+	return baseRoot
+}
+
+func (m *Manager) lookupOrComputeBinCachePath(langID string, compileArgs []string, files []models.ProjectFile, targetAbs, binOut string) (string, bool) {
+	h := sha256.New()
+	_, _ = h.Write([]byte(langID + "\n"))
+	for _, a := range compileArgs {
+		if a == targetAbs || a == binOut {
+			continue
+		}
+		_, _ = h.Write([]byte(a + "\x00"))
+	}
+	for _, f := range files {
+		_, _ = h.Write([]byte(filepath.ToSlash(f.Path) + "\x00" + f.Content + "\x00"))
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	cacheDir := filepath.Join(filepath.Dir(m.cfg.ObjectStoreDir), "bin_cache")
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		return "", false
+	}
+	ext := filepath.Ext(binOut)
+	return filepath.Join(cacheDir, sum+ext), true
+}
+
+func (m *Manager) storeBinCache(cachePath, builtBin string) error {
+	m.binCacheMu.Lock()
+	defer m.binCacheMu.Unlock()
+	tmp := cachePath + ".tmp"
+	if err := copyFile(builtBin, tmp); err != nil {
+		return err
+	}
+	_ = os.Chmod(tmp, 0o755)
+	return os.Rename(tmp, cachePath)
+}
+
+func copyFile(src, dst string) error {
+	in, err := os.Open(src)
+	if err != nil {
+		return err
+	}
+	defer in.Close()
+	out, err := os.OpenFile(dst, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o755)
+	if err != nil {
+		return err
+	}
+	if _, err := io.Copy(out, in); err != nil {
+		_ = out.Close()
+		return err
+	}
+	return out.Close()
 }
