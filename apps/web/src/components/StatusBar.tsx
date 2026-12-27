@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useMemo } from "react";
-import { AlertTriangle, GitBranch, Palette, XCircle } from "lucide-react";
+import { AlertTriangle, GitBranch, Palette, Radio, XCircle } from "lucide-react";
 import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { detectLanguageClient } from "@/lib/languageRegistry";
 import { getExtColor } from "@/lib/mockData";
@@ -26,6 +26,11 @@ export function StatusBar() {
   const setActivityView = useIdeStore((s) => s.setActivityView);
   const setBottomTabCode = useIdeStore((s) => s.setBottomTabCode);
   const setCommandPaletteOpen = useIdeStore((s) => s.setCommandPaletteOpen);
+  const liveServerActive = useIdeStore((s) => s.liveServerActive);
+  const liveServerPort = useIdeStore((s) => s.liveServerPort);
+  const startLiveServer = useIdeStore((s) => s.startLiveServer);
+  const stopLiveServer = useIdeStore((s) => s.stopLiveServer);
+  const isWebFile = Boolean(activeFilePath && /\.(html?|css)$/i.test(activeFilePath));
 
   const detected = useMemo(() => {
     if (!activeFilePath) return null;
@@ -150,6 +155,25 @@ export function StatusBar() {
         </button>
 
         <span className="hidden xl:inline shrink-0">{workerLabel}</span>
+
+        {(isWebFile || liveServerActive) && (
+          <button
+            type="button"
+            onClick={() => {
+              if (liveServerActive) stopLiveServer();
+              else startLiveServer(activeFilePath || undefined);
+            }}
+            title={liveServerActive ? "Click to stop Live Server" : "Click to run Live Server"}
+            className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded shrink-0 transition ${
+              liveServerActive
+                ? "bg-[#72D690]/15 text-[#72D690] hover:bg-[#72D690]/25"
+                : "text-[#F2B441] hover:bg-[#232834]"
+            }`}
+          >
+            <Radio className="w-3 h-3" />
+            <span>{liveServerActive ? `Port :${liveServerPort}` : "Go Live"}</span>
+          </button>
+        )}
 
         <span className="font-semibold shrink-0" style={{ color: debugPaused ? "#F2B441" : langColor }}>
           {langDisplay}
