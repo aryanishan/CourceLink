@@ -23,6 +23,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { parseAnsiSegments } from "@/lib/ansiTerminal";
 import { formatSqlResultSetsAsAscii } from "@/lib/sqlFormat";
 import { useIdeStore } from "@/store/useIdeStore";
 
@@ -1014,28 +1015,18 @@ function InteractiveTerminalView({
         >
           <pre
             style={{ fontSize: `${terminalFontSize}px` }}
-            className="m-0 whitespace-pre-wrap break-words font-mono leading-[19px]"
+            className="m-0 whitespace-pre-wrap break-words font-mono leading-[20px]"
           >
             {(activeTerm?.entries || []).map((entry) => (
-              <span
-                key={entry.id}
-                className={
-                  entry.kind === "input"
-                    ? "text-[#F2B441]"
-                    : entry.kind === "error"
-                    ? "text-[#FF7A8A]"
-                    : entry.kind === "info"
-                    ? "text-[#6FA8FF]"
-                    : "text-[#f0f2f5]"
-                }
-              >
-                {entry.text}
-              </span>
+              <TerminalEntryLine key={entry.id} text={entry.text} kind={entry.kind} />
             ))}
 
             {/* Inline prompt when idle, or inline stdin cursor right next to live stdout */}
             {!isWaitingInput && !activeTerm?.isBusy && (
-              <span className="text-[#F2B441] select-none">{promptPrefix} </span>
+              <span className="select-none">
+                <span className="text-[#4EC9B0] mr-1.5">●</span>
+                <span className="text-[#c9d1d9]">{promptPrefix} </span>
+              </span>
             )}
 
             <span className="relative inline-block min-w-[12ch] max-w-full align-baseline">
@@ -1063,7 +1054,7 @@ function InteractiveTerminalView({
                 }}
                 style={{ fontSize: `${terminalFontSize}px` }}
                 aria-label="Terminal input"
-                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono leading-[19px]"
+                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono leading-[20px]"
               />
             </span>
           </pre>
@@ -1158,3 +1149,72 @@ function InteractiveTerminalView({
     </div>
   );
 }
+
+const TerminalEntryLine = React.memo(function TerminalEntryLine({
+  text,
+  kind,
+}: {
+  text: string;
+  kind: "input" | "output" | "error" | "info";
+}) {
+  if (kind === "input") {
+    const promptMatch = /^(PS [^\n>]+>|C:\\[^\n>]+>)\s*(.*)$/.exec(text.replace(/\n$/, ""));
+    if (promptMatch) {
+      const prompt = promptMatch[1];
+      const cmdFull = promptMatch[2];
+      const firstSpace = cmdFull.search(/\s/);
+      const verb = firstSpace === -1 ? cmdFull : cmdFull.slice(0, firstSpace);
+      const rest = firstSpace === -1 ? "" : cmdFull.slice(firstSpace);
+      return (
+        <span>
+          <span className="text-[#4EC9B0] mr-1.5">●</span>
+          <span className="text-[#c9d1d9]">{prompt} </span>
+          <span className="text-[#E5C07B]">{verb}</span>
+          <span className="text-[#9BA3C0]">{rest}</span>
+          {"\n"}
+        </span>
+      );
+    }
+    return <span className="text-[#F2B441]">{text}</span>;
+  }
+
+  const baseColor =
+    kind === "error" ? "#FF7A8A" : kind === "info" ? "#6FA8FF" : "#d4d4d4";
+  const segments = parseAnsiSegments(text, baseColor);
+
+  return (
+    <>
+      {segments.map((seg, idx) => {
+        const style: React.CSSProperties = {
+          color: seg.fg,
+          backgroundColor: seg.bg,
+          fontWeight: seg.bold ? 700 : undefined,
+          opacity: seg.dim ? 0.65 : undefined,
+          fontStyle: seg.italic ? "italic" : undefined,
+          textDecoration: seg.underline ? "underline" : undefined,
+        };
+        if (seg.isUrl) {
+          return (
+            <a
+              key={idx}
+              href={seg.text}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(e) => e.stopPropagation()}
+              style={style}
+              className="hover:brightness-125 cursor-pointer"
+              title={`Open ${seg.text} in browser`}
+            >
+              {seg.text}
+            </a>
+          );
+        }
+        return (
+          <span key={idx} style={style}>
+            {seg.text}
+          </span>
+        );
+      })}
+    </>
+  );
+});
