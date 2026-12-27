@@ -1182,39 +1182,61 @@ const TerminalEntryLine = React.memo(function TerminalEntryLine({
     kind === "error" ? "#FF7A8A" : kind === "info" ? "#6FA8FF" : "#d4d4d4";
   const segments = parseAnsiSegments(text, baseColor);
 
-  return (
-    <>
-      {segments.map((seg, idx) => {
-        const style: React.CSSProperties = {
-          color: seg.fg,
-          backgroundColor: seg.bg,
-          fontWeight: seg.bold ? 700 : undefined,
-          opacity: seg.dim ? 0.65 : undefined,
-          fontStyle: seg.italic ? "italic" : undefined,
-          textDecoration: seg.underline ? "underline" : undefined,
-        };
-        if (seg.isUrl) {
-          return (
-            <a
-              key={idx}
-              href={seg.text}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              style={style}
-              className="hover:brightness-125 cursor-pointer"
-              title={`Open ${seg.text} in browser`}
+  // Group adjacent segments sharing the same href so cross-ANSI URLs render as one clickable link
+  const nodes: React.ReactNode[] = [];
+  for (let i = 0; i < segments.length; i++) {
+    const seg = segments[i];
+    if (seg.href) {
+      const href = seg.href;
+      const group: typeof segments = [seg];
+      while (i + 1 < segments.length && segments[i + 1].href === href) {
+        i++;
+        group.push(segments[i]);
+      }
+      nodes.push(
+        <a
+          key={`link-${i}`}
+          href={href}
+          target="_blank"
+          rel="noopener noreferrer"
+          onClick={(e) => e.stopPropagation()}
+          className="hover:brightness-125 cursor-pointer underline"
+          title={`Open ${href} in browser`}
+        >
+          {group.map((g, gi) => (
+            <span
+              key={gi}
+              style={{
+                color: g.fg,
+                backgroundColor: g.bg,
+                fontWeight: g.bold ? 700 : undefined,
+                opacity: g.dim ? 0.65 : undefined,
+                fontStyle: g.italic ? "italic" : undefined,
+              }}
             >
-              {seg.text}
-            </a>
-          );
-        }
-        return (
-          <span key={idx} style={style}>
-            {seg.text}
-          </span>
-        );
-      })}
-    </>
-  );
+              {g.text}
+            </span>
+          ))}
+        </a>
+      );
+    } else {
+      nodes.push(
+        <span
+          key={`seg-${i}`}
+          style={{
+            color: seg.fg,
+            backgroundColor: seg.bg,
+            fontWeight: seg.bold ? 700 : undefined,
+            opacity: seg.dim ? 0.65 : undefined,
+            fontStyle: seg.italic ? "italic" : undefined,
+            textDecoration: seg.underline ? "underline" : undefined,
+          }}
+        >
+          {seg.text}
+        </span>
+      );
+    }
+  }
+
+  return <>{nodes}</>;
 });
