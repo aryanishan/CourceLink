@@ -88,12 +88,61 @@ export function runJavaScriptInWorker(code: string, timeoutMs = 4000): Promise<B
   });
 }
 
-// Builds a self-contained HTML preview document bundling sibling CSS/JS references when present.
-export function buildHtmlPreviewSrcDoc(htmlContent: string, files: WorkspaceFile[]): string {
-  const cssFiles = files.filter((f) => f.path.endsWith(".css"));
-  const inlineCss = cssFiles.map((c) => `<style data-file="${c.path}">\n${c.content}\n</style>`).join("\n");
-  if (htmlContent.includes("</head>")) {
-    return htmlContent.replace("</head>", `${inlineCss}\n</head>`);
+// Builds a self-contained Live Server HTML document bundling matching CSS and relative JS files.
+export function buildHtmlPreviewSrcDoc(htmlContent: string, files: WorkspaceFile[], entryPath = ""): string {
+  const folderPrefix = entryPath.includes("/")
+    ? entryPath.slice(0, entryPath.lastIndexOf("/") + 1)
+    : "";
+
+  const scopedCss = files.filter((f) => {
+    const low = f.path.toLowerCase();
+    if (!low.endsWith(".css")) return false;
+    return !folderPrefix || f.path.startsWith(folderPrefix) || !f.path.includes("/");
+  });
+  const cssToUse = scopedCss.length > 0 ? scopedCss : files.filter((f) => f.path.toLowerCase().endsWith(".css"));
+  const inlineCss = cssToUse
+    .map((c) => `<style data-file="${c.path}">\n${c.content}\n</style>`)
+    .join("\n");
+
+  let doc = htmlContent;
+  // Inline local <script src="..."> references when matching workspace JS files exist
+  doc = doc.replace(
+    /<script\b([^>]*?)\bsrc=["']([^"']+)["']([^>]*)>\s*<\/script>/gi,
+    (full, pre, srcRaw, post) => {
+      const cleanSrc = srcRaw.replace(/^\.\//, "").replace(/^\//, "");
+      if (/^https?:\/\//i.test(srcRaw)) return full;
+      const match =
+        files.find((f) => f.path === `${folderPrefix}${cleanSrc}`) ||
+        files.find((f) => f.path === cleanSrc) ||
+        files.find((f) => f.path.endsWith(`/${cleanSrc}`));
+      if (!match) return full;
+      return `<script${pre}${post} data-file="${match.path}">\n${match.content}\n</script>`;
+    }
+  );
+
+  if (doc.includes("</head>")) {
+    return doc.replace("</head>", `${inlineCss}\n</head>`);
   }
-  return `${inlineCss}\n${htmlContent}`;
+  return `${inlineCss}\n${doc}`;
+}
+
+export function buildCssPreviewHarness(cssFile: WorkspaceFile): string {
+  return `<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Live Server — ${cssFile.path}</title>
+  <style>${cssFile.content}</style>
+</head>
+<body style="font-family: system-ui, sans-serif; padding: 24px;">
+  <div class="container card">
+    <h1 class="title">Live Server CSS Preview</h1>
+    <p class="subtitle">Stylesheet: <code>${cssFile.path}</code></p>
+    <button class="btn button primary">Sample Button</button>
+    <div class="box content">
+      <p>Edit <strong>${cssFile.path}</strong> to see live changes automatically.</p>
+    </div>
+  </div>
+</body>
+</html>`;
 }
