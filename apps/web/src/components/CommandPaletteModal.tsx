@@ -33,6 +33,10 @@ export function CommandPaletteModal() {
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const mod = e.ctrlKey || e.metaKey;
+      const inTerminal = Boolean((e.target as HTMLElement | null)?.closest?.("[data-terminal-root='true']"));
+      if (inTerminal && mod && !e.shiftKey && e.key.toLowerCase() === "k") {
+        return; // Allow Ctrl+K inside Integrated Terminal
+      }
       if (mod && e.shiftKey && e.key.toLowerCase() === "p") {
         e.preventDefault();
         setQuery("> ");
