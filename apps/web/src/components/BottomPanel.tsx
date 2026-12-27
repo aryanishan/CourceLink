@@ -17,10 +17,12 @@ import {
   Minimize2,
   Play,
   Plus,
+  Radio,
   RotateCcw,
   Square,
   Terminal as TerminalIcon,
   Trash2,
+  ExternalLink,
   XCircle,
 } from "lucide-react";
 import { parseAnsiSegments } from "@/lib/ansiTerminal";
@@ -47,6 +49,12 @@ export function BottomPanel() {
     stdin,
     setStdin,
     htmlPreviewDoc,
+    liveServerActive,
+    liveServerEntryPath,
+    liveServerPort,
+    startLiveServer,
+    stopLiveServer,
+    openLiveServerInBrowser,
     breakpoints,
     debugSteps,
     debugStepIndex,
@@ -230,11 +238,11 @@ export function BottomPanel() {
               onClick={() => setBottomTabCode("stdin")}
               label="Input (stdin)"
             />
-            {htmlPreviewDoc && (
+            {(htmlPreviewDoc || liveServerActive) && (
               <PanelTab
                 active={bottomTabCode === "preview"}
                 onClick={() => setBottomTabCode("preview")}
-                label="Preview"
+                label={liveServerActive ? `Live Server :${liveServerPort}` : "Preview"}
               />
             )}
           </div>
@@ -557,15 +565,59 @@ export function BottomPanel() {
             )}
 
             {bottomTabCode === "preview" && (
-              <div className="h-full w-full bg-white">
-                {htmlPreviewDoc && (
-                  <iframe
-                    title="Sandboxed Web Preview"
-                    sandbox="allow-scripts"
-                    srcDoc={htmlPreviewDoc}
-                    className="w-full h-full border-0"
-                  />
-                )}
+              <div className="h-full w-full flex flex-col bg-white">
+                <div className="h-[32px] px-3 bg-[#11141a] border-b border-[#232834] flex items-center justify-between gap-2 text-[11px] font-mono text-[#8b949e] shrink-0">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded ${liveServerActive ? "bg-[#72D690]/15 text-[#72D690]" : "bg-[#181c24] text-[#8b949e]"}`}>
+                      <Radio className="w-3 h-3" />
+                      {liveServerActive ? `Live :${liveServerPort}` : "Preview"}
+                    </span>
+                    <span className="truncate text-[#f0f2f5]">
+                      http://127.0.0.1:{liveServerPort}/{liveServerEntryPath || activeFilePath || "index.html"}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startLiveServer(liveServerEntryPath || activeFilePath || undefined)}
+                      title="Reload Live Server"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#181c24] hover:bg-[#232834] text-[#f0f2f5]"
+                    >
+                      <RotateCcw className="w-3 h-3" />
+                      Reload
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => openLiveServerInBrowser(liveServerEntryPath || activeFilePath || undefined)}
+                      title="Open Live Server in New Browser Tab"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#181c24] hover:bg-[#232834] text-[#6FA8FF]"
+                    >
+                      <ExternalLink className="w-3 h-3" />
+                      Open Browser
+                    </button>
+                    {liveServerActive && (
+                      <button
+                        type="button"
+                        onClick={stopLiveServer}
+                        title="Stop Live Server"
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#FF7A8A]/15 hover:bg-[#FF7A8A]/25 text-[#FF7A8A]"
+                      >
+                        <Square className="w-3 h-3" />
+                        Stop
+                      </button>
+                    )}
+                  </div>
+                </div>
+                <div className="flex-1 min-h-0 w-full bg-white">
+                  {htmlPreviewDoc && (
+                    <iframe
+                      title="Sandboxed Web Preview"
+                      sandbox="allow-scripts"
+                      srcDoc={htmlPreviewDoc}
+                      className="w-full h-full border-0"
+                    />
+                  )}
+                </div>
               </div>
             )}
           </>
