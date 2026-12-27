@@ -90,6 +90,7 @@ func (s *Server) Handler() http.Handler {
 	prot.HandleFunc("GET /v1/executions/{id}/stream", s.handleStreamExecution)
 	prot.HandleFunc("POST /v1/terminal/exec", s.handleTerminalExec)
 	prot.HandleFunc("POST /v1/terminal/start", s.handleTerminalStart)
+	prot.HandleFunc("POST /v1/terminal/warm", s.handleTerminalWarm)
 
 	// SQL Sessions & Queries
 	prot.HandleFunc("POST /v1/sql/sessions", s.handleCreateSQLSession)
@@ -799,10 +800,48 @@ func (s *Server) handleExecutionStdin(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]string{"status": "sent"})
 }
 
+func (s *Server) handleTerminalWarm(w http.ResponseWriter, r *http.Request) {
+	claims, _ := auth.CurrentUser(r)
+	var body struct {
+		ProjectID   string `json:"project_id"`
+		SessionID   string `json:"session_id"`
+		Shell       string `json:"shell"`
+		CwdRel      string `json:"cwd_rel"`
+		InlineFiles []struct {
+			Path    string `json:"path"`
+			Content string `json:"content"`
+		} `json:"files"`
+	}
+	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+		writeErr(w, http.StatusBadRequest, "invalid terminal warm request")
+		return
+	}
+	if body.ProjectID == "" {
+		body.ProjectID = "default"
+	}
+	var files []models.ProjectFile
+	for _, inf := range body.InlineFiles {
+		files = append(files, models.ProjectFile{Path: inf.Path, Content: inf.Content})
+	}
+	req := execution.TerminalRequest{
+		UserID:    claims.UserID,
+		ProjectID: body.ProjectID,
+		SessionID: body.SessionID,
+		Shell:     body.Shell,
+		CwdRel:    body.CwdRel,
+		Files:     files,
+	}
+	go func() {
+		_ = s.execMgr.WarmTerminal(req)
+	}()
+	writeJSON(w, http.StatusAccepted, map[string]string{"status": "warming"})
+}
+
 func (s *Server) handleTerminalStart(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.CurrentUser(r)
 	var body struct {
 		ProjectID   string `json:"project_id"`
+		SessionID   string `json:"session_id"`
 		Shell       string `json:"shell"`
 		CwdRel      string `json:"cwd_rel"`
 		Command     string `json:"command"`
@@ -825,6 +864,7 @@ func (s *Server) handleTerminalStart(w http.ResponseWriter, r *http.Request) {
 	job, err := s.execMgr.SubmitTerminalCommand(execution.TerminalRequest{
 		UserID:    claims.UserID,
 		ProjectID: body.ProjectID,
+		SessionID: body.SessionID,
 		Shell:     body.Shell,
 		CwdRel:    body.CwdRel,
 		Command:   body.Command,
@@ -841,6 +881,7 @@ func (s *Server) handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 	claims, _ := auth.CurrentUser(r)
 	var body struct {
 		ProjectID   string `json:"project_id"`
+		SessionID   string `json:"session_id"`
 		Shell       string `json:"shell"`
 		CwdRel      string `json:"cwd_rel"`
 		Command     string `json:"command"`
@@ -870,6 +911,7 @@ func (s *Server) handleTerminalExec(w http.ResponseWriter, r *http.Request) {
 	res, err := s.execMgr.RunTerminalCommand(r.Context(), execution.TerminalRequest{
 		UserID:    claims.UserID,
 		ProjectID: body.ProjectID,
+		SessionID: body.SessionID,
 		Shell:     body.Shell,
 		CwdRel:    body.CwdRel,
 		Command:   body.Command,
