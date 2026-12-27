@@ -207,6 +207,15 @@ export function FolderTypeIcon({
   } else if (clean === "infra" || clean === "docker" || clean === "deploy") {
     badgeColor = "#4FD1B8";
     badgeKind = "dot";
+  } else if (clean === "node_modules" || clean === ".venv" || clean === "venv") {
+    badgeColor = "#72D690";
+    badgeKind = "dot";
+  } else if (clean === "dist" || clean === "build" || clean === "out" || clean === "target") {
+    badgeColor = "#FF8F7D";
+    badgeKind = "dot";
+  } else if (clean === ".vscode" || clean === ".agents" || clean === ".github") {
+    badgeColor = "#569CD6";
+    badgeKind = "dot";
   }
 
   return (
