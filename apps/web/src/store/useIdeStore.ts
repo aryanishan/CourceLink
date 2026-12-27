@@ -980,7 +980,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         if (t.id !== s.activeTerminalId) return t;
         const entries = [...t.entries];
         const last = entries[entries.length - 1];
-        if (last && last.kind === kind && entries.length > 0) {
+        if (last && last.kind === kind && kind !== "input" && entries.length > 0) {
           const merged = last.text + norm;
           entries[entries.length - 1] = {
             ...last,
