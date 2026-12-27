@@ -1195,8 +1195,8 @@ function InteractiveTerminalView({
             {/* Inline prompt when idle, or inline stdin cursor right next to live stdout */}
             {!isWaitingInput && !activeTerm?.isBusy && (
               <span className="select-none">
-                <span className="text-[#4EC9B0] mr-1.5">●</span>
-                <span className="text-[#c9d1d9]">{promptPrefix} </span>
+                <span className="text-[#5a9367] mr-1.5">●</span>
+                <span className="text-[#cccccc]">{promptPrefix} </span>
               </span>
             )}
 
@@ -1225,7 +1225,7 @@ function InteractiveTerminalView({
                 }}
                 style={{ fontSize: `${terminalFontSize}px` }}
                 aria-label="Terminal input"
-                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#F2B441] font-mono leading-[20px]"
+                className="absolute inset-0 w-full bg-transparent text-[#f0f2f5] focus:outline-none caret-[#f0f2f5] font-mono leading-[20px]"
               />
             </span>
           </pre>
@@ -1329,31 +1329,40 @@ const TerminalEntryLine = React.memo(function TerminalEntryLine({
   kind: "input" | "output" | "error" | "info";
 }) {
   if (kind === "input") {
-    const promptMatch = /^(PS [^\n>]+>|C:\\[^\n>]+>)\s*(.*)$/.exec(text.replace(/\n$/, ""));
-    if (promptMatch) {
-      const prompt = promptMatch[1];
-      const cmdFull = promptMatch[2];
-      const firstSpace = cmdFull.search(/\s/);
-      const verb = firstSpace === -1 ? cmdFull : cmdFull.slice(0, firstSpace);
-      const rest = firstSpace === -1 ? "" : cmdFull.slice(firstSpace);
-      return (
-        <span>
-          <span className="text-[#4EC9B0] mr-1.5">●</span>
-          <span className="text-[#c9d1d9]">{prompt} </span>
-          <span className="text-[#E5C07B]">{verb}</span>
-          <span className="text-[#9BA3C0]">{rest}</span>
-          {"\n"}
-        </span>
-      );
-    }
-    return <span className="text-[#F2B441]">{text}</span>;
+    const lines = text.split("\n");
+    return (
+      <>
+        {lines.map((line, li) => {
+          if (!line && li === lines.length - 1) return null;
+          const promptMatch = /^(PS [^\n>]+>|C:\\[^\n>]+>)\s*(.*)$/.exec(line);
+          if (promptMatch) {
+            const prompt = promptMatch[1];
+            const cmdFull = promptMatch[2];
+            return (
+              <span key={li}>
+                <span className="text-[#5a9367] mr-1.5">●</span>
+                <span className="text-[#a3a8b3]">{prompt} </span>
+                <span className="text-[#f0f2f5]">{cmdFull}</span>
+                {"\n"}
+              </span>
+            );
+          }
+          return (
+            <span key={li} className="text-[#d4d4d4]">
+              {line}
+              {li < lines.length - 1 ? "\n" : ""}
+            </span>
+          );
+        })}
+      </>
+    );
   }
 
   const baseColor =
-    kind === "error" ? "#FF7A8A" : kind === "info" ? "#6FA8FF" : "#d4d4d4";
+    kind === "error" ? "#f25c54" : kind === "info" ? "#9da5b4" : "#d4d4d4";
   const segments = parseAnsiSegments(text, baseColor);
 
-  // Group adjacent segments sharing the same href so cross-ANSI URLs render as one clickable link
+  // Group adjacent segments sharing the same href so cross-ANSI URLs render as one clickable VS Code blue link
   const nodes: React.ReactNode[] = [];
   for (let i = 0; i < segments.length; i++) {
     const seg = segments[i];
@@ -1371,17 +1380,16 @@ const TerminalEntryLine = React.memo(function TerminalEntryLine({
           target="_blank"
           rel="noopener noreferrer"
           onClick={(e) => e.stopPropagation()}
-          className="hover:brightness-125 cursor-pointer underline"
-          title={`Open ${href} in browser`}
+          className="text-[#3794ff] hover:text-[#66b2ff] cursor-pointer underline"
+          title={`Follow link: ${href}`}
         >
           {group.map((g, gi) => (
             <span
               key={gi}
               style={{
-                color: g.fg,
+                color: "#3794ff",
                 backgroundColor: g.bg,
                 fontWeight: g.bold ? 700 : undefined,
-                opacity: g.dim ? 0.65 : undefined,
                 fontStyle: g.italic ? "italic" : undefined,
               }}
             >
