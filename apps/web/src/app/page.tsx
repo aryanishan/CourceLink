@@ -6,7 +6,6 @@ import { Loader2 } from "lucide-react";
 import { AuthModal } from "@/components/AuthModal";
 import { HomeScreen } from "@/components/HomeScreen";
 import { TopBar } from "@/components/TopBar";
-import { EDITOR_THEMES } from "@/lib/editorThemes";
 import { useIdeStore } from "@/store/useIdeStore";
 
 const ActivityBar = dynamic(() =>
@@ -48,7 +47,7 @@ const SettingsModal = dynamic(() =>
 );
 
 export default function CourceLinkPage() {
-  const { user, authLoading, activeScreen, bootstrap, editorSettings } = useIdeStore();
+  const { user, authLoading, activeScreen, bootstrap } = useIdeStore();
   const [newProjectOpen, setNewProjectOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [authModalMode, setAuthModalMode] = useState<"login" | "register">("register");
@@ -67,19 +66,6 @@ export default function CourceLinkPage() {
     window.addEventListener("unhandledrejection", onUnhandledRejection);
     return () => window.removeEventListener("unhandledrejection", onUnhandledRejection);
   }, []);
-
-  useEffect(() => {
-    const theme = EDITOR_THEMES.find((t) => t.id === editorSettings.theme) || EDITOR_THEMES[0];
-    const root = document.documentElement;
-    root.setAttribute("data-ide-theme", theme.id);
-    root.style.setProperty("--ide-bg", theme.bg);
-    root.style.setProperty("--ide-surface", theme.surface);
-    root.style.setProperty("--ide-raised", theme.raised);
-    root.style.setProperty("--ide-line", theme.border);
-    root.style.setProperty("--ide-text", theme.text);
-    root.style.setProperty("--ide-muted", theme.muted);
-    root.style.setProperty("--ide-yellow", theme.accent);
-  }, [editorSettings.theme]);
 
   const openAuth = (mode: "login" | "register") => {
     setAuthModalMode(mode);
