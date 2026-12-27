@@ -643,6 +643,40 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 			}
 		}
 		return nil, "", []string{bin, "-u", "-I", targetAbs}, nil
+	case "jupyter":
+		bin := findFirstBinary("python3", "python")
+		if bin == "" {
+			return nil, "", nil, errors.New("managed Python runtime not available to run Jupyter notebook")
+		}
+		nbRunner := filepath.Join(workDir, "_courcelink_ipynb.py")
+		pyHelper := `import json, sys
+p = sys.argv[1]
+raw = open(p, "r", encoding="utf-8").read()
+if not raw.strip():
+    sys.exit(0)
+try:
+    nb = json.loads(raw)
+except Exception:
+    nb = None
+if isinstance(nb, dict) and isinstance(nb.get("cells"), list):
+    ns = {"__name__": "__main__"}
+    code_cells = [c for c in nb["cells"] if isinstance(c, dict) and c.get("cell_type") == "code"]
+    for idx, cell in enumerate(code_cells, 1):
+        src = cell.get("source", "")
+        if isinstance(src, list):
+            src = "".join(src)
+        lines = [ln for ln in src.splitlines(True) if not ln.lstrip().startswith(("!", "%"))]
+        src_clean = "".join(lines)
+        if not src_clean.strip():
+            continue
+        exec(compile(src_clean, f"{p}#cell-{idx}", "exec"), ns)
+else:
+    exec(compile(raw, p, "exec"), {"__name__": "__main__"})
+`
+		if writeErr := os.WriteFile(nbRunner, []byte(pyHelper), 0o644); writeErr != nil {
+			return nil, "", nil, writeErr
+		}
+		return nil, "", []string{bin, "-u", "-I", nbRunner, targetAbs}, nil
 	case "cpp":
 		gpp := findFirstBinary("g++", "clang++")
 		if gpp == "" {
@@ -734,6 +768,53 @@ func buildCommandSpec(langID, workDir, targetAbs string, debugMode bool, breakpo
 			return nil, "", nil, errors.New("managed Ruby runtime not available on host")
 		}
 		return nil, "", []string{ruby, targetAbs}, nil
+	case "shell":
+		sh := findFirstBinary("bash", "sh")
+		if sh == "" {
+			return nil, "", nil, errors.New("shell runtime (bash/sh) not available on host")
+		}
+		return nil, "", []string{sh, targetAbs}, nil
+	case "powershell":
+		ps := findFirstBinary("powershell", "pwsh")
+		if ps == "" {
+			return nil, "", nil, errors.New("PowerShell runtime not available on host")
+		}
+		return nil, "", []string{ps, "-NoLogo", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", targetAbs}, nil
+	case "batch":
+		if os.PathSeparator != '\\' {
+			return nil, "", nil, errors.New("Windows Batch (.bat/.cmd) requires a Windows host")
+		}
+		return nil, "", []string{"cmd", "/C", targetAbs}, nil
+	case "perl":
+		perl := findFirstBinary("perl")
+		if perl == "" {
+			return nil, "", nil, errors.New("Perl runtime not available on host")
+		}
+		return nil, "", []string{perl, targetAbs}, nil
+	case "lua":
+		lua := findFirstBinary("lua", "luajit")
+		if lua == "" {
+			return nil, "", nil, errors.New("Lua runtime not available on host")
+		}
+		return nil, "", []string{lua, targetAbs}, nil
+	case "r":
+		rscript := findFirstBinary("Rscript")
+		if rscript == "" {
+			return nil, "", nil, errors.New("Rscript runtime not available on host")
+		}
+		return nil, "", []string{rscript, targetAbs}, nil
+	case "dart":
+		dart := findFirstBinary("dart")
+		if dart == "" {
+			return nil, "", nil, errors.New("Dart SDK not available on host")
+		}
+		return nil, "", []string{dart, "run", targetAbs}, nil
+	case "csharp":
+		dotnet := findFirstBinary("dotnet")
+		if dotnet == "" {
+			return nil, "", nil, errors.New(".NET SDK (dotnet) not available on host")
+		}
+		return nil, "", []string{dotnet, "run", targetAbs}, nil
 	default:
 		return nil, "", nil, fmt.Errorf("no server execution profile for %s", langID)
 	}
