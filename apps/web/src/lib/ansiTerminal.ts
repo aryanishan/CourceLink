@@ -238,6 +238,7 @@ export function parseAnsiSegments(raw: string, baseFg?: string): AnsiSegment[] {
         const splitAt = Math.min(u.end, part.end);
         result.push({
           ...part.seg,
+          fg: "#3794ff",
           text: plainText.slice(cursor, splitAt),
           underline: true,
           href: u.href,
