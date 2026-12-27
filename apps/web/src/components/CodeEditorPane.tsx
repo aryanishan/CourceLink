@@ -11,13 +11,23 @@ import {
   Braces,
   ChevronRight,
   Columns2,
+  Copy,
+  Download,
+  FileCode2,
+  FolderOutput,
   HelpCircle,
   Lightbulb,
   Map as MapIcon,
   Play,
   Plus,
+  Radio,
   RotateCcw,
+  Scissors,
+  Share2,
+  Sparkles,
   Square,
+  Terminal as TerminalIcon,
+  Wand2,
   WrapText,
   X,
 } from "lucide-react";
@@ -41,6 +51,11 @@ export function CodeEditorPane() {
     updateFileContent,
     saveFile,
     runActiveFile,
+    runSelectedCode,
+    startLiveServer,
+    stopLiveServer,
+    openLiveServerInBrowser,
+    liveServerActive,
     debugActiveFile,
     debugPaused,
     debugActiveLine,
@@ -52,6 +67,7 @@ export function CodeEditorPane() {
     debugStepOut,
     debugRestart,
     stopExecution,
+    setIdeNotice,
     sqlContent,
     setSqlContent,
     runSqlQuery,
@@ -82,6 +98,14 @@ export function CodeEditorPane() {
   const [queryName, setQueryName] = useState("");
   const [addingTabFile, setAddingTabFile] = useState(false);
   const [newTabFilename, setNewTabFilename] = useState("");
+  const [contextMenu, setContextMenu] = useState<{
+    x: number;
+    y: number;
+    selectedText: string;
+    wordAtCursor: string;
+    lineNumber: number;
+  } | null>(null);
+  const [openSubmenu, setOpenSubmenu] = useState<"peek" | "refactor" | "share" | null>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const completionDisposableRef = useRef<any>(null);
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -303,6 +327,114 @@ export function CodeEditorPane() {
       const st = useIdeStore.getState();
       if (st.activeFilePath) toggleBreakpoint(st.activeFilePath, st.cursorPosition.line);
     });
+  };
+
+  useEffect(() => {
+    if (!contextMenu) {
+      setOpenSubmenu(null);
+      return;
+    }
+    const close = () => setContextMenu(null);
+    const onEsc = (ev: KeyboardEvent) => {
+      if (ev.key === "Escape") setContextMenu(null);
+    };
+    window.addEventListener("mousedown", close);
+    window.addEventListener("keydown", onEsc);
+    window.addEventListener("resize", close);
+    return () => {
+      window.removeEventListener("mousedown", close);
+      window.removeEventListener("keydown", onEsc);
+      window.removeEventListener("resize", close);
+    };
+  }, [contextMenu]);
+
+  const handleGoToDefinition = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    const beforePos = editor.getPosition?.();
+    const model = editor.getModel?.();
+    const word = beforePos && model ? model.getWordAtPosition(beforePos)?.word || "" : "";
+
+    // First try native Monaco provider (works for JS/TS/CSS/HTML)
+    const action = editor.getAction("editor.action.revealDefinition");
+    if (action) {
+      void Promise.resolve(action.run()).finally(() => {
+        const afterPos = editor.getPosition?.();
+        const moved =
+          beforePos &&
+          afterPos &&
+          (afterPos.lineNumber !== beforePos.lineNumber || afterPos.column !== beforePos.column);
+        if (!moved && word) {
+          jumpToSymbolInWorkspace(word);
+        }
+      });
+    } else if (word) {
+      jumpToSymbolInWorkspace(word);
+    }
+  };
+
+  const jumpToSymbolInWorkspace = (symbol: string) => {
+    if (!symbol) return;
+    const escaped = symbol.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const defRe = new RegExp(
+      `(?:^|\\s)(?:def|class|struct|enum|interface|type|func|fn|function|const|let|var|void|int|long|double|float|bool|string|auto|public|private|protected)\\s+(?:[A-Za-z0-9_:*&<>]+\\s+)?${escaped}\\b`,
+      "m"
+    );
+    const searchOrder = [
+      ...(activeFile ? [activeFile] : []),
+      ...files.filter((f) => f.path !== activeFilePath),
+    ];
+    for (const f of searchOrder) {
+      const m = defRe.exec(f.content);
+      if (m && m.index !== undefined) {
+        const line = f.content.slice(0, m.index).split("\n").length;
+        if (f.path !== activeFilePath) {
+          selectFile(f.path);
+          setTimeout(() => editorBridge.revealLine(line, 1), 60);
+        } else {
+          editorBridge.revealLine(line, 1);
+        }
+        return;
+      }
+    }
+    setIdeNotice(`No definition found for "${symbol}".`);
+  };
+
+  const handleRenameOrChangeAll = () => {
+    const editor = editorRef.current;
+    if (!editor) return;
+    if (editorLanguage === "javascript" || editorLanguage === "typescript") {
+      editorBridge.runAction("editor.action.rename");
+    } else {
+      editorBridge.runAction("editor.action.changeAll");
+    }
+  };
+
+  const isWebFile = Boolean(activeFile && /\.(html?|css)$/i.test(activeFile.path));
+  const activeExtBadge = activeFile?.path.includes(".")
+    ? activeFile.path.slice(activeFile.path.lastIndexOf(".")).toLowerCase()
+    : "";
+
+  const openEditorContextMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const editor = editorRef.current;
+    const pos = editor?.getPosition?.();
+    const model = editor?.getModel?.();
+    const selText = editorBridge.getSelectedText();
+    const word = pos && model ? model.getWordAtPosition(pos)?.word || "" : "";
+    const vw = typeof window !== "undefined" ? window.innerWidth : 1280;
+    const vh = typeof window !== "undefined" ? window.innerHeight : 800;
+    const menuWidth = 250;
+    const menuHeight = isWebFile ? 470 : 420;
+    setContextMenu({
+      x: Math.min(e.clientX, Math.max(12, vw - menuWidth - 16)),
+      y: Math.min(e.clientY, Math.max(12, vh - menuHeight - 16)),
+      selectedText: selText,
+      wordAtCursor: word,
+      lineNumber: pos?.lineNumber || cursorPosition.line || 1,
+    });
+    setOpenSubmenu(null);
   };
 
   const handleCreateTabFile = async (e: React.FormEvent) => {
@@ -674,7 +806,10 @@ export function CodeEditorPane() {
               </p>
             </div>
           ) : (
-            <div className="absolute inset-0">
+            <div
+              className="absolute inset-0"
+              onContextMenu={openEditorContextMenu}
+            >
               <Editor
                 path={editorModelPath}
                 height="100%"
@@ -704,6 +839,7 @@ export function CodeEditorPane() {
                   }
                 }}
                 options={{
+                  contextmenu: false,
                   fontSize: editorSettings.fontSize,
                   lineHeight: editorSettings.lineHeight,
                   fontFamily: editorSettings.fontFamily,
@@ -764,6 +900,371 @@ export function CodeEditorPane() {
           </div>
         )}
       </div>
+
+      {/* VS Code / CourceLink Rich Editor Right-Click Context Menu */}
+      {contextMenu && (
+        <div
+          onMouseDown={(e) => e.stopPropagation()}
+          style={{ left: contextMenu.x, top: contextMenu.y }}
+          className="fixed z-50 w-[256px] py-1.5 bg-[#11141a] border border-[#232834] rounded-[8px] shadow-2xl text-[12.5px] text-[#f0f2f5] select-none"
+        >
+          <CtxItem
+            label="Go to Definition"
+            shortcut="F12"
+            onClick={() => {
+              setContextMenu(null);
+              handleGoToDefinition();
+            }}
+          />
+
+          <div
+            className="relative"
+            onMouseEnter={() => setOpenSubmenu("peek")}
+            onMouseLeave={() => setOpenSubmenu(null)}
+          >
+            <div className="px-3 py-1.5 flex items-center justify-between hover:bg-[#1f2435] cursor-pointer">
+              <span>Peek</span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#8b949e]" />
+            </div>
+            {openSubmenu === "peek" && (
+              <div className="absolute left-full top-0 ml-0.5 w-[215px] py-1 bg-[#11141a] border border-[#232834] rounded-[8px] shadow-2xl">
+                <CtxItem
+                  label="Peek Definition"
+                  shortcut="Alt+F12"
+                  onClick={() => {
+                    setContextMenu(null);
+                    if (!editorBridge.runAction("editor.action.peekDefinition") && contextMenu.wordAtCursor) {
+                      jumpToSymbolInWorkspace(contextMenu.wordAtCursor);
+                    }
+                  }}
+                />
+                <CtxItem
+                  label="Peek References"
+                  shortcut="Shift+F12"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("actions.find");
+                  }}
+                />
+                <CtxItem
+                  label="Go to Symbol..."
+                  shortcut="Ctrl+Shift+O"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.quickOutline");
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="my-1 border-t border-[#232834]" />
+
+          <CtxItem
+            label="Rename Symbol"
+            shortcut="F2"
+            onClick={() => {
+              setContextMenu(null);
+              handleRenameOrChangeAll();
+            }}
+          />
+          <CtxItem
+            label="Change All Occurrences"
+            shortcut="Ctrl+F2"
+            onClick={() => {
+              setContextMenu(null);
+              editorBridge.runAction("editor.action.changeAll");
+            }}
+          />
+          <CtxItem
+            label="Format Document"
+            shortcut="Shift+Alt+F"
+            icon={<Wand2 className="w-3.5 h-3.5 text-[#F2B441]" />}
+            onClick={() => {
+              setContextMenu(null);
+              editorBridge.runAction("editor.action.formatDocument");
+            }}
+          />
+
+          <div
+            className="relative"
+            onMouseEnter={() => setOpenSubmenu("refactor")}
+            onMouseLeave={() => setOpenSubmenu(null)}
+          >
+            <div className="px-3 py-1.5 flex items-center justify-between hover:bg-[#1f2435] cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Sparkles className="w-3.5 h-3.5 text-[#8b949e]" />
+                Refactor...
+              </span>
+              <span className="flex items-center gap-1.5 text-[#8b949e] text-[11px]">
+                Ctrl+Shift+R <ChevronRight className="w-3.5 h-3.5" />
+              </span>
+            </div>
+            {openSubmenu === "refactor" && (
+              <div className="absolute left-full top-0 ml-0.5 w-[220px] py-1 bg-[#11141a] border border-[#232834] rounded-[8px] shadow-2xl">
+                <CtxItem
+                  label="Toggle Line Comment"
+                  shortcut="Ctrl+/"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.commentLine");
+                  }}
+                />
+                <CtxItem
+                  label="Toggle Block Comment"
+                  shortcut="Shift+Alt+A"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.blockComment");
+                  }}
+                />
+                <CtxItem
+                  label="Duplicate Selection / Line"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.duplicateSelection();
+                  }}
+                />
+                <CtxItem
+                  label="Sort Lines Ascending"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.sortLinesAscending");
+                  }}
+                />
+                <CtxItem
+                  label="Transform to Uppercase"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.transformToUppercase");
+                  }}
+                />
+                <CtxItem
+                  label="Transform to Lowercase"
+                  onClick={() => {
+                    setContextMenu(null);
+                    editorBridge.runAction("editor.action.transformToLowercase");
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div
+            className="relative"
+            onMouseEnter={() => setOpenSubmenu("share")}
+            onMouseLeave={() => setOpenSubmenu(null)}
+          >
+            <div className="px-3 py-1.5 flex items-center justify-between hover:bg-[#1f2435] cursor-pointer">
+              <span className="flex items-center gap-2">
+                <Share2 className="w-3.5 h-3.5 text-[#8b949e]" />
+                Share
+              </span>
+              <ChevronRight className="w-3.5 h-3.5 text-[#8b949e]" />
+            </div>
+            {openSubmenu === "share" && (
+              <div className="absolute left-full top-0 ml-0.5 w-[210px] py-1 bg-[#11141a] border border-[#232834] rounded-[8px] shadow-2xl">
+                <CtxItem
+                  label="Copy Relative Path"
+                  icon={<FolderOutput className="w-3.5 h-3.5 text-[#8b949e]" />}
+                  onClick={() => {
+                    setContextMenu(null);
+                    if (activeFile?.path) {
+                      void navigator.clipboard?.writeText(activeFile.path);
+                      setIdeNotice(`Copied path: ${activeFile.path}`);
+                    }
+                  }}
+                />
+                <CtxItem
+                  label="Copy File Content"
+                  icon={<Copy className="w-3.5 h-3.5 text-[#8b949e]" />}
+                  onClick={() => {
+                    setContextMenu(null);
+                    if (activeFile) {
+                      void navigator.clipboard?.writeText(activeFile.content);
+                      setIdeNotice(`Copied ${activeFile.path} content.`);
+                    }
+                  }}
+                />
+                <CtxItem
+                  label="Download File"
+                  icon={<Download className="w-3.5 h-3.5 text-[#8b949e]" />}
+                  onClick={() => {
+                    setContextMenu(null);
+                    if (activeFile) {
+                      const blob = new Blob([activeFile.content], { type: "text/plain;charset=utf-8" });
+                      const url = URL.createObjectURL(blob);
+                      const a = document.createElement("a");
+                      a.href = url;
+                      a.download = activeFile.path.split("/").pop() || "file.txt";
+                      a.click();
+                      setTimeout(() => URL.revokeObjectURL(url), 5000);
+                    }
+                  }}
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="my-1 border-t border-[#232834]" />
+
+          <CtxItem
+            label="Cut"
+            shortcut="Ctrl+X"
+            icon={<Scissors className="w-3.5 h-3.5 text-[#8b949e]" />}
+            onClick={() => {
+              setContextMenu(null);
+              void editorBridge.clipboardCut();
+            }}
+          />
+          <CtxItem
+            label="Copy"
+            shortcut="Ctrl+C"
+            icon={<Copy className="w-3.5 h-3.5 text-[#8b949e]" />}
+            onClick={() => {
+              setContextMenu(null);
+              void editorBridge.clipboardCopy();
+            }}
+          />
+          <CtxItem
+            label="Paste"
+            shortcut="Ctrl+V"
+            onClick={() => {
+              setContextMenu(null);
+              void editorBridge.clipboardPaste();
+            }}
+          />
+
+          <div className="my-1 border-t border-[#232834]" />
+
+          {isWebFile && (
+            <>
+              <CtxItem
+                label={liveServerActive ? "Restart Live Server" : "Open with Live Server"}
+                shortcut="Alt+L Alt+O"
+                accent
+                icon={<Radio className="w-3.5 h-3.5 text-[#72D690]" />}
+                onClick={() => {
+                  setContextMenu(null);
+                  startLiveServer(activeFile?.path);
+                }}
+              />
+              <CtxItem
+                label="Open Live Server in New Tab"
+                icon={<FileCode2 className="w-3.5 h-3.5 text-[#6FA8FF]" />}
+                onClick={() => {
+                  setContextMenu(null);
+                  openLiveServerInBrowser(activeFile?.path);
+                }}
+              />
+              {liveServerActive && (
+                <CtxItem
+                  label="Stop Live Server"
+                  icon={<Square className="w-3.5 h-3.5 text-[#FF7A8A]" />}
+                  onClick={() => {
+                    setContextMenu(null);
+                    stopLiveServer();
+                  }}
+                />
+              )}
+              <div className="my-1 border-t border-[#232834]" />
+            </>
+          )}
+
+          {!isWebFile && (
+            <>
+              <CtxItem
+                label={activeExtBadge ? `Run ${activeExtBadge} File` : "Run File"}
+                shortcut="Ctrl+Enter"
+                accent
+                icon={<Play className="w-3.5 h-3.5 text-[#F2B441]" />}
+                onClick={() => {
+                  setContextMenu(null);
+                  void runActiveFile("run_extension");
+                }}
+              />
+              <CtxItem
+                label="Run Code (Detect Content)"
+                onClick={() => {
+                  setContextMenu(null);
+                  void runActiveFile("run_code");
+                }}
+              />
+              <CtxItem
+                label="Debug Line by Line"
+                shortcut="F5"
+                onClick={() => {
+                  setContextMenu(null);
+                  void debugActiveFile();
+                }}
+              />
+            </>
+          )}
+
+          {contextMenu.selectedText.trim() && (
+            <CtxItem
+              label="Run Selection in Terminal"
+              icon={<TerminalIcon className="w-3.5 h-3.5 text-[#4EC9B0]" />}
+              onClick={() => {
+                setContextMenu(null);
+                void runSelectedCode(contextMenu.selectedText);
+              }}
+            />
+          )}
+
+          {activeFile && (
+            <CtxItem
+              label="Toggle Breakpoint"
+              shortcut="F9"
+              onClick={() => {
+                setContextMenu(null);
+                toggleBreakpoint(activeFile.path, contextMenu.lineNumber);
+              }}
+            />
+          )}
+
+          <div className="my-1 border-t border-[#232834]" />
+
+          <CtxItem
+            label="Command Palette..."
+            shortcut="Ctrl+Shift+P"
+            onClick={() => {
+              setContextMenu(null);
+              setCommandPaletteOpen(true);
+            }}
+          />
+        </div>
+      )}
     </div>
+  );
+}
+
+function CtxItem({
+  label,
+  shortcut,
+  icon,
+  accent,
+  onClick,
+}: {
+  label: string;
+  shortcut?: string;
+  icon?: React.ReactNode;
+  accent?: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`w-full px-3 py-1.5 flex items-center justify-between gap-4 text-left hover:bg-[#1f2435] transition-colors ${
+        accent ? "font-medium text-[#F2B441]" : "text-[#e9ebf4]"
+      }`}
+    >
+      <span className="flex items-center gap-2 truncate">
+        {icon && <span className="shrink-0">{icon}</span>}
+        <span className="truncate">{label}</span>
+      </span>
+      {shortcut && <span className="text-[11px] text-[#8b949e] shrink-0">{shortcut}</span>}
+    </button>
   );
 }
