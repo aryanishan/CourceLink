@@ -1195,7 +1195,7 @@ function InteractiveTerminalView({
             {/* Inline prompt when idle, or inline stdin cursor right next to live stdout */}
             {!isWaitingInput && !activeTerm?.isBusy && (
               <span className="select-none">
-                <span className="text-[#5a9367] mr-1.5">●</span>
+                <span className="text-[#4EC9B0] mr-1.5">●</span>
                 <span className="text-[#cccccc]">{promptPrefix} </span>
               </span>
             )}
@@ -1340,7 +1340,7 @@ const TerminalEntryLine = React.memo(function TerminalEntryLine({
             const cmdFull = promptMatch[2];
             return (
               <span key={li}>
-                <span className="text-[#5a9367] mr-1.5">●</span>
+                <span className="text-[#4EC9B0] mr-1.5">●</span>
                 <span className="text-[#a3a8b3]">{prompt} </span>
                 <span className="text-[#f0f2f5]">{cmdFull}</span>
                 {"\n"}
@@ -1359,7 +1359,7 @@ const TerminalEntryLine = React.memo(function TerminalEntryLine({
   }
 
   const baseColor =
-    kind === "error" ? "#f25c54" : kind === "info" ? "#9da5b4" : "#d4d4d4";
+    kind === "error" ? "#FF7A8A" : kind === "info" ? "#9da5b4" : "#d4d4d4";
   const segments = parseAnsiSegments(text, baseColor);
 
   // Group adjacent segments sharing the same href so cross-ANSI URLs render as one clickable VS Code blue link
