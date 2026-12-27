@@ -2,13 +2,17 @@
 
 import React from "react";
 import {
+  Archive,
+  BookOpen,
   Braces,
   Database,
   FileCode2,
   FileSpreadsheet,
   FileText,
+  Film,
   Globe,
   Hash,
+  Image as ImageIcon,
   Settings2,
   Terminal,
 } from "lucide-react";
@@ -51,8 +55,19 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
   }
 
   switch (ext) {
+    case "ipynb":
+      return (
+        <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
+          <rect x="4" y="3" width="16" height="18" rx="2.5" fill="#181c24" stroke="#F37626" strokeWidth="1.6" />
+          <path fill="#F37626" d="M7.5 8.2C9.2 6.8 14.8 6.8 16.5 8.2c-1.8.8-7.2.8-9 0Zm0 7.6c1.8-.8 7.2-.8 9 0-1.7 1.4-7.3 1.4-9 0Z" />
+          <circle cx="15.8" cy="12" r="1.4" fill="#F2B441" />
+          <circle cx="8.2" cy="12" r="1.1" fill="#8b949e" />
+        </svg>
+      );
+
     case "md":
     case "mdx":
+    case "markdown":
       return (
         <svg viewBox="0 0 24 24" className={`w-4 h-4 shrink-0 ${className}`} aria-hidden="true">
           <path
@@ -64,7 +79,18 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
 
     case "yml":
     case "yaml":
+    case "toml":
+    case "ini":
+    case "cfg":
+    case "conf":
+    case "properties":
       return <Settings2 className={`w-4 h-4 shrink-0 text-[#B79CFF] ${className}`} />;
+
+    case "xml":
+    case "xsl":
+    case "xaml":
+    case "plist":
+      return <Braces className={`w-4 h-4 shrink-0 text-[#FF8F7D] ${className}`} />;
 
     case "py":
     case "pyw":
@@ -159,12 +185,77 @@ export function FileTypeIcon({ filename, className = "" }: { filename: string; c
       return <Braces className={`w-4 h-4 shrink-0 text-[#F0DB6A] ${className}`} />;
 
     case "csv":
+    case "tsv":
+    case "parquet":
+    case "xls":
+    case "xlsx":
+    case "xlsm":
+    case "ods":
       return <FileSpreadsheet className={`w-4 h-4 shrink-0 text-[#72D690] ${className}`} />;
+
+    case "pdf":
+    case "epub":
+    case "mobi":
+      return <BookOpen className={`w-4 h-4 shrink-0 text-[#FF7A8A] ${className}`} />;
+
+    case "doc":
+    case "docx":
+    case "odt":
+    case "rtf":
+    case "ppt":
+    case "pptx":
+    case "odp":
+      return <FileText className={`w-4 h-4 shrink-0 text-[#6FA8FF] ${className}`} />;
+
+    case "png":
+    case "jpg":
+    case "jpeg":
+    case "gif":
+    case "webp":
+    case "bmp":
+    case "ico":
+    case "avif":
+    case "svg":
+    case "psd":
+    case "fig":
+      return <ImageIcon className={`w-4 h-4 shrink-0 text-[#B79CFF] ${className}`} />;
+
+    case "mp4":
+    case "mkv":
+    case "mov":
+    case "webm":
+    case "mp3":
+    case "wav":
+    case "flac":
+      return <Film className={`w-4 h-4 shrink-0 text-[#F2B441] ${className}`} />;
+
+    case "zip":
+    case "tar":
+    case "gz":
+    case "tgz":
+    case "7z":
+    case "rar":
+    case "jar":
+      return <Archive className={`w-4 h-4 shrink-0 text-[#F2B441] ${className}`} />;
 
     case "go":
     case "rs":
     case "php":
     case "rb":
+    case "kt":
+    case "kts":
+    case "swift":
+    case "dart":
+    case "cs":
+    case "lua":
+    case "r":
+    case "jl":
+    case "hs":
+    case "ex":
+    case "zig":
+    case "sol":
+    case "vue":
+    case "svelte":
       return <FileCode2 className={`w-4 h-4 shrink-0 text-[#4FD1B8] ${className}`} />;
 
     case "sh":
