@@ -97,19 +97,29 @@ function buildTheme(s: RawThemeSeed): EditorThemeMeta {
     lineHighlight: s.surface,
     tokens,
     rules: [
-      { token: "comment", foreground: stripHash(tokens.comment) },
+      { token: "comment", foreground: stripHash(tokens.comment), fontStyle: "italic" },
       { token: "string", foreground: stripHash(tokens.string) },
+      { token: "attribute.value", foreground: stripHash(tokens.string) },
+      { token: "attribute.value.html", foreground: stripHash(tokens.string) },
       { token: "keyword", foreground: stripHash(tokens.keyword) },
+      { token: "tag", foreground: stripHash(tokens.keyword) },
+      { token: "metatag", foreground: stripHash(tokens.keyword) },
       { token: "number", foreground: stripHash(tokens.number) },
+      { token: "constant", foreground: stripHash(tokens.number) },
       { token: "type", foreground: stripHash(tokens.type) },
       { token: "identifier.function", foreground: stripHash(tokens.func) },
+      { token: "attribute.name", foreground: stripHash(tokens.func) },
+      { token: "attribute.name.html", foreground: stripHash(tokens.func) },
+      { token: "delimiter", foreground: stripHash(s.muted) },
+      { token: "delimiter.html", foreground: stripHash(s.muted) },
     ],
   };
 }
 
 const RAW_THEMES: RawThemeSeed[] = [
   // 1-10 Signature & Built-ins
-  { id: "courcelink-dark", label: "CourceLink Dark (Black & Yellow)", publisher: "CourceLink", desc: "Signature obsidian black workbench with amber-gold highlights.", downloads: "Built-in", rating: "5.0", installed: true, bg: "#0a0c10", surface: "#11141a", raised: "#181c24", border: "#232834", text: "#f0f2f5", muted: "#8b949e", accent: "#F2B441", comment: "#7a869a", string: "#72D690", keyword: "#F2B441", number: "#B79CFF", type: "#4FD1B8", func: "#6FA8FF" },
+  { id: "courcelink-dark", label: "CourceLink Signature", publisher: "CourceLink", desc: "Signature CourceLink palette crafted with Sage (#5a9367), Warm Gold (#f6e27f), Coral (#f25c54), and Cream (#fdfaf2).", downloads: "Signature", rating: "5.0", installed: true, bg: "#0e1210", surface: "#131815", raised: "#1a211d", border: "#26302a", text: "#fdfaf2", muted: "#a3ada6", accent: "#f6e27f", comment: "#6d8c75", string: "#5a9367", keyword: "#f25c54", number: "#f6e27f", type: "#fdfaf2", func: "#f6e27f" },
+  { id: "courcelink-amber", label: "CourceLink Amber Dark", publisher: "CourceLink", desc: "Classic obsidian black workbench with warm amber highlights.", downloads: "Built-in", rating: "4.9", installed: true, bg: "#0a0c10", surface: "#11141a", raised: "#181c24", border: "#232834", text: "#f0f2f5", muted: "#8b949e", accent: "#F2B441", comment: "#7a869a", string: "#72D690", keyword: "#F2B441", number: "#B79CFF", type: "#4FD1B8", func: "#6FA8FF" },
   { id: "vs-dark", label: "Dark+ (Default Dark)", publisher: "Microsoft", desc: "Classic VS Code Dark+ theme with balanced semantic tokens.", downloads: "Built-in", rating: "4.9", installed: true, bg: "#1e1e1e", surface: "#252526", raised: "#2d2d30", border: "#3c3c3c", text: "#d4d4d4", muted: "#9da5b4", accent: "#007acc", comment: "#6a9955", string: "#ce9178", keyword: "#569cd6", number: "#b5cea8", type: "#4ec9b0", func: "#dcdcaa" },
   { id: "dark-modern", label: "Dark Modern", publisher: "Microsoft", desc: "Updated VS Code Dark Modern workbench theme.", downloads: "Built-in", rating: "4.9", installed: true, bg: "#1f1f1f", surface: "#181818", raised: "#2b2b2b", border: "#333333", text: "#cccccc", muted: "#8b949e", accent: "#0078d4", comment: "#6a9955", string: "#ce9178", keyword: "#569cd6", number: "#b5cea8", type: "#4ec9b0", func: "#dcdcaa" },
   { id: "vs-light", label: "Light+ (Default Light)", publisher: "Microsoft", category: "Light", desc: "Clean daylight Light+ editor color scheme.", downloads: "Built-in", rating: "4.6", installed: true, bg: "#ffffff", surface: "#f3f3f3", raised: "#e8e8e8", border: "#d4d4d4", text: "#1f2328", muted: "#57606a", accent: "#0969da", comment: "#008000", string: "#a31515", keyword: "#0000ff", number: "#098658", type: "#267f99", func: "#795e26" },
