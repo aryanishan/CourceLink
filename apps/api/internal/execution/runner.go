@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -32,6 +33,7 @@ type activeJob struct {
 	job         models.ExecutionJob
 	cancel      context.CancelFunc
 	stdinPipe   io.WriteCloser
+	pid         int
 	mu          sync.RWMutex
 	subscribers map[chan StreamEvent]struct{}
 	history     []StreamEvent
@@ -144,6 +146,20 @@ func (m *Manager) GetJob(jobID, userID string) (models.ExecutionJob, error) {
 	return models.ExecutionJob{}, store.ErrNotFound
 }
 
+func killProcessTree(pid int) {
+	if pid <= 0 {
+		return
+	}
+	if os.PathSeparator == '\\' {
+		_ = exec.Command("taskkill", "/PID", strconv.Itoa(pid), "/T", "/F").Run()
+	} else {
+		_ = exec.Command("pkill", "-KILL", "-P", strconv.Itoa(pid)).Run()
+		if proc, err := os.FindProcess(pid); err == nil {
+			_ = proc.Kill()
+		}
+	}
+}
+
 func (m *Manager) CancelJob(jobID, userID string) (models.ExecutionJob, error) {
 	m.mu.RLock()
 	aj, ok := m.jobs[jobID]
@@ -154,12 +170,16 @@ func (m *Manager) CancelJob(jobID, userID string) (models.ExecutionJob, error) {
 	aj.mu.RLock()
 	owner := aj.job.UserID
 	sp := aj.stdinPipe
+	pid := aj.pid
 	aj.mu.RUnlock()
 	if owner != userID {
 		return models.ExecutionJob{}, store.ErrNotFound
 	}
 	if sp != nil {
 		_ = sp.Close()
+	}
+	if pid > 0 {
+		killProcessTree(pid)
 	}
 	aj.cancel()
 	return m.GetJob(jobID, userID)
@@ -434,6 +454,11 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 		m.finishJob(aj, "failed", 1, start, "", err.Error())
 		return
 	}
+	if cmd.Process != nil {
+		aj.mu.Lock()
+		aj.pid = cmd.Process.Pid
+		aj.mu.Unlock()
+	}
 
 	if stdinData != "" {
 		if !strings.HasSuffix(stdinData, "\n") {
@@ -469,6 +494,7 @@ func (m *Manager) runIsolated(ctx context.Context, aj *activeJob, lang registry.
 
 	aj.mu.Lock()
 	aj.stdinPipe = nil
+	aj.pid = 0
 	aj.mu.Unlock()
 	_ = stdinPipe.Close()
 
@@ -1156,6 +1182,26 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 			m.finishJob(aj, "failed", 1, start, "", err.Error())
 			return
 		}
+		if cmd.Process != nil {
+			aj.mu.Lock()
+			aj.pid = cmd.Process.Pid
+			aj.mu.Unlock()
+		}
+
+		// Ensure child tree (e.g. powershell -> npm -> vite/node) is cleanly terminated on cancel/timeout
+		watchDone := make(chan struct{})
+		go func() {
+			select {
+			case <-ctx.Done():
+				aj.mu.RLock()
+				p := aj.pid
+				aj.mu.RUnlock()
+				if p > 0 {
+					killProcessTree(p)
+				}
+			case <-watchDone:
+			}
+		}()
 
 		var combinedOut, combinedErr bytes.Buffer
 		var wg sync.WaitGroup
@@ -1182,8 +1228,10 @@ func (m *Manager) SubmitTerminalCommand(req TerminalRequest) (models.ExecutionJo
 
 		wg.Wait()
 		runErr := cmd.Wait()
+		close(watchDone)
 		aj.mu.Lock()
 		aj.stdinPipe = nil
+		aj.pid = 0
 		aj.mu.Unlock()
 		_ = stdinPipe.Close()
 
