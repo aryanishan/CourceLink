@@ -32,6 +32,7 @@ import {
   X,
 } from "lucide-react";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
+import { NotebookEditorPane } from "@/components/NotebookEditorPane";
 import { extractCodeOutline, type OutlineSymbol } from "@/lib/codeOutline";
 import { editorBridge } from "@/lib/editorBridge";
 import { registerMonacoTheme } from "@/lib/editorThemes";
@@ -804,6 +805,10 @@ export function CodeEditorPane() {
               <p className="text-[12px] max-w-sm">
                 Select a file from Explorer or click <strong>+</strong> to create a file by extension ({getExtLabel(".py")}, .cpp, .java, .sql).
               </p>
+            </div>
+          ) : activeFile && detected?.language.language_id === "jupyter" ? (
+            <div className="absolute inset-0">
+              <NotebookEditorPane file={activeFile} />
             </div>
           ) : (
             <div
