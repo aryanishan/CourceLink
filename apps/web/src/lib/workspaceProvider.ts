@@ -95,19 +95,21 @@ export async function sha256Hex(content: string): Promise<string> {
   return sha256Fallback(bytes);
 }
 
-const IGNORED_DIRS = new Set([
+const HIDDEN_VCS_DIRS = new Set([".git"]);
+
+// Heavy vendor/cache directories appear in Explorer with shallow level-1 folder listing
+// so huge dependency trees never stall opening or blow up RAM.
+const SHALLOW_VENDOR_DIRS = new Set([
   "node_modules",
-  ".git",
   ".next",
   ".turbo",
   ".cache",
-  "dist",
-  "build",
-  "target",
   "__pycache__",
   ".venv",
   "venv",
 ]);
+
+const BUILD_OUTPUT_DIRS = new Set(["dist", "build", "target", "out"]);
 
 const IGNORED_FILES = new Set([".DS_Store", "Thumbs.db"]);
 
@@ -139,17 +141,40 @@ export async function pickAndReadLocalFolder(): Promise<{
   const rawEntries: { path: string; content: string }[] = [];
   const discoveredFolders: string[] = [];
 
-  async function walk(dir: FileSystemDirectoryHandle, prefix: string) {
+  async function walkShallowVendor(dir: FileSystemDirectoryHandle, prefix: string) {
+    let count = 0;
     for await (const [name, handle] of (dir as unknown as {
       entries: () => AsyncIterable<[string, FileSystemHandle]>;
     }).entries()) {
       if (handle.kind === "directory") {
-        if (IGNORED_DIRS.has(name)) continue;
+        discoveredFolders.push(`${prefix}/${name}`);
+        count++;
+        if (count >= 150) break;
+      }
+    }
+  }
+
+  async function walk(dir: FileSystemDirectoryHandle, prefix: string, depthLimit = -1) {
+    let buildFileCount = 0;
+    for await (const [name, handle] of (dir as unknown as {
+      entries: () => AsyncIterable<[string, FileSystemHandle]>;
+    }).entries()) {
+      if (handle.kind === "directory") {
+        if (HIDDEN_VCS_DIRS.has(name)) continue;
         const folderPath = prefix ? `${prefix}/${name}` : name;
         discoveredFolders.push(folderPath);
-        await walk(handle as FileSystemDirectoryHandle, folderPath);
+        if (SHALLOW_VENDOR_DIRS.has(name)) {
+          await walkShallowVendor(handle as FileSystemDirectoryHandle, folderPath);
+        } else if (depthLimit !== 0) {
+          const nextLimit = BUILD_OUTPUT_DIRS.has(name) ? 2 : depthLimit > 0 ? depthLimit - 1 : -1;
+          await walk(handle as FileSystemDirectoryHandle, folderPath, nextLimit);
+        }
       } else if (handle.kind === "file") {
         if (IGNORED_FILES.has(name)) continue;
+        if (depthLimit >= 0) {
+          buildFileCount++;
+          if (buildFileCount > 120) continue;
+        }
         const fh = handle as FileSystemFileHandle;
         try {
           const file = await fh.getFile();
@@ -213,7 +238,17 @@ export async function readFilesFromDirectoryInput(fileList: FileList): Promise<{
     const segments = relPath.split("/");
     const fileName = segments[segments.length - 1];
     if (IGNORED_FILES.has(fileName)) continue;
-    if (segments.slice(0, -1).some((seg) => IGNORED_DIRS.has(seg))) continue;
+    if (segments.slice(0, -1).some((seg) => HIDDEN_VCS_DIRS.has(seg))) continue;
+
+    const shallowIdx = segments.slice(0, -1).findIndex((seg) => SHALLOW_VENDOR_DIRS.has(seg));
+    if (shallowIdx >= 0) {
+      // Keep the vendor folder and its level-1 package folders visible in Explorer without ingesting thousands of files
+      folderSet.add(segments.slice(0, shallowIdx + 1).join("/"));
+      if (shallowIdx + 1 < segments.length - 1) {
+        folderSet.add(segments.slice(0, shallowIdx + 2).join("/"));
+      }
+      continue;
+    }
 
     for (let i = 1; i < segments.length; i++) {
       folderSet.add(segments.slice(0, i).join("/"));
@@ -314,14 +349,28 @@ export async function readFilesFromDataTransfer(dataTransfer: DataTransfer): Pro
       next();
     });
 
-  async function walkEntry(entry: WebkitEntry, prefix: string) {
+  async function walkEntry(entry: WebkitEntry, prefix: string, depthLimit = -1) {
     if (entry.isDirectory) {
-      if (IGNORED_DIRS.has(entry.name)) return;
+      if (HIDDEN_VCS_DIRS.has(entry.name)) return;
       const folderPath = prefix ? `${prefix}/${entry.name}` : entry.name;
       folderSet.add(folderPath);
+      if (SHALLOW_VENDOR_DIRS.has(entry.name)) {
+        const children = await readAllDirEntries(entry);
+        let cnt = 0;
+        for (const child of children) {
+          if (child.isDirectory) {
+            folderSet.add(`${folderPath}/${child.name}`);
+            cnt++;
+            if (cnt >= 150) break;
+          }
+        }
+        return;
+      }
+      if (depthLimit === 0) return;
+      const nextLimit = BUILD_OUTPUT_DIRS.has(entry.name) ? 2 : depthLimit > 0 ? depthLimit - 1 : -1;
       const children = await readAllDirEntries(entry);
       for (const child of children) {
-        await walkEntry(child, folderPath);
+        await walkEntry(child, folderPath, nextLimit);
       }
     } else if (entry.isFile) {
       if (IGNORED_FILES.has(entry.name)) return;
