@@ -256,15 +256,34 @@ export const api = {
     shell: "powershell" | "cmd",
     cwdRel: string,
     command: string,
-    files: { path: string; content: string }[]
+    files: { path: string; content: string }[],
+    sessionId?: string
   ) =>
     apiFetch<{ job: ExecutionJob }>("/v1/terminal/start", {
       method: "POST",
       body: JSON.stringify({
         project_id: projectId,
+        session_id: sessionId || "",
         shell,
         cwd_rel: cwdRel,
         command,
+        files,
+      }),
+    }),
+  warmTerminal: (
+    projectId: string,
+    shell: "powershell" | "cmd",
+    cwdRel: string,
+    files: { path: string; content: string }[],
+    sessionId: string
+  ) =>
+    apiFetch<{ status: string }>("/v1/terminal/warm", {
+      method: "POST",
+      body: JSON.stringify({
+        project_id: projectId,
+        session_id: sessionId,
+        shell,
+        cwd_rel: cwdRel,
         files,
       }),
     }),
@@ -273,7 +292,8 @@ export const api = {
     shell: "powershell" | "cmd",
     cwdRel: string,
     command: string,
-    files: { path: string; content: string }[]
+    files: { path: string; content: string }[],
+    sessionId?: string
   ) =>
     apiFetch<{
       result: {
@@ -287,6 +307,7 @@ export const api = {
       method: "POST",
       body: JSON.stringify({
         project_id: projectId,
+        session_id: sessionId || "",
         shell,
         cwd_rel: cwdRel,
         command,
