@@ -4,15 +4,15 @@
 
 :root {
   color-scheme: dark;
-  --ide-bg: #0e1210;
-  --ide-surface: #131815;
-  --ide-raised: #1a211d;
-  --ide-line: #26302a;
-  --ide-text: #fdfaf2;
-  --ide-muted: #a3ada6;
-  --ide-yellow: #f6e27f;
-  --ide-ok: #5a9367;
-  --ide-bad: #f25c54;
+  --ide-bg: #0a0c10;
+  --ide-surface: #11141a;
+  --ide-raised: #181c24;
+  --ide-line: #232834;
+  --ide-text: #f0f2f5;
+  --ide-muted: #8b949e;
+  --ide-yellow: #f2b441;
+  --ide-ok: #72d690;
+  --ide-bad: #ff7a8a;
 }
 
 body {
@@ -22,17 +22,6 @@ body {
   font-family: "IBM Plex Sans", "Segoe UI", system-ui, -apple-system, BlinkMacSystemFont, sans-serif;
   overflow: hidden;
 }
-
-/* Live Workbench Theme Mapping */
-[data-ide-theme] .bg-\[\#0a0c10\] { background-color: var(--ide-bg) !important; }
-[data-ide-theme] .bg-\[\#11141a\] { background-color: var(--ide-surface) !important; }
-[data-ide-theme] .bg-\[\#181c24\] { background-color: var(--ide-raised) !important; }
-[data-ide-theme] .border-\[\#232834\] { border-color: var(--ide-line) !important; }
-[data-ide-theme] .text-\[\#f0f2f5\] { color: var(--ide-text) !important; }
-[data-ide-theme] .text-\[\#8b949e\] { color: var(--ide-muted) !important; }
-[data-ide-theme] .bg-\[\#F2B441\] { background-color: var(--ide-yellow) !important; }
-[data-ide-theme] .text-\[\#F2B441\] { color: var(--ide-yellow) !important; }
-[data-ide-theme] .border-\[\#F2B441\] { border-color: var(--ide-yellow) !important; }
 
 code, pre, kbd, samp, .font-mono {
   font-family: "JetBrains Mono", "Cascadia Mono", "Cascadia Code", Consolas, "Courier New", monospace !important;
