@@ -981,9 +981,13 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         const entries = [...t.entries];
         const last = entries[entries.length - 1];
         if (last && last.kind === kind && entries.length > 0) {
-          entries[entries.length - 1] = { ...last, text: last.text + norm };
+          const merged = last.text + norm;
+          entries[entries.length - 1] = {
+            ...last,
+            text: merged.length > 100_000 ? merged.slice(-100_000) : merged,
+          };
         } else {
-          entries.push({ id: safeUuid(), text: norm, kind });
+          entries.push({ id: safeUuid(), text: norm.length > 100_000 ? norm.slice(-100_000) : norm, kind });
         }
         return { ...t, entries: entries.slice(-400) };
       });
