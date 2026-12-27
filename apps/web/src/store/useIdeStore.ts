@@ -8,6 +8,7 @@ import {
 } from "@/lib/languageRegistry";
 import { EDITOR_THEMES, type EditorThemeId } from "@/lib/editorThemes";
 import {
+  buildCssPreviewHarness,
   buildHtmlPreviewSrcDoc,
   runJavaScriptInWorker,
 } from "@/lib/browserRuntimes";
@@ -254,6 +255,9 @@ interface IdeState {
   stderr: string;
   stdin: string;
   htmlPreviewDoc: string | null;
+  liveServerActive: boolean;
+  liveServerEntryPath: string | null;
+  liveServerPort: number;
   bottomTabCode: "output" | "stdin" | "errors" | "debug" | "terminal" | "preview";
   bottomCollapsed: boolean;
   breakpoints: Record<string, number[]>;
@@ -375,6 +379,9 @@ interface IdeState {
   disableAllBreakpoints: () => void;
   removeAllBreakpoints: () => void;
   runActiveFile: (modeOverride?: "run_code" | "run_extension") => Promise<void>;
+  startLiveServer: (targetPath?: string) => void;
+  stopLiveServer: () => void;
+  openLiveServerInBrowser: (targetPath?: string) => void;
   debugActiveFile: () => Promise<void>;
   debugContinue: () => void;
   debugStepOver: () => void;
@@ -405,6 +412,47 @@ let duckdbSingleton: DuckDBBrowserEngine | null = null;
 let activeEventSource: EventSource | null = null;
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
 let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
+let liveReloadTimer: ReturnType<typeof setTimeout> | null = null;
+const warmedShellKeys = new Set<string>();
+const syncedWorkspaceKeys = new Set<string>();
+
+function resolveLiveServerDocument(files: WorkspaceFile[], targetPath: string | null): { doc: string; entryPath: string } | null {
+  const lower = (targetPath || "").toLowerCase();
+  const targetFile = targetPath ? files.find((f) => f.path === targetPath) : null;
+
+  if (targetFile && (lower.endsWith(".html") || lower.endsWith(".htm"))) {
+    return {
+      doc: buildHtmlPreviewSrcDoc(targetFile.content, files, targetFile.path),
+      entryPath: targetFile.path,
+    };
+  }
+
+  // If invoked on CSS or another file, prefer nearest index.html / sibling HTML in the workspace
+  const folderPrefix = targetPath && targetPath.includes("/")
+    ? targetPath.slice(0, targetPath.lastIndexOf("/") + 1)
+    : "";
+  const htmlFile =
+    (folderPrefix && files.find((f) => f.path === `${folderPrefix}index.html`)) ||
+    (folderPrefix && files.find((f) => f.path.startsWith(folderPrefix) && /\.html?$/i.test(f.path))) ||
+    files.find((f) => f.path.toLowerCase() === "index.html") ||
+    files.find((f) => /\.html?$/i.test(f.path));
+
+  if (htmlFile) {
+    return {
+      doc: buildHtmlPreviewSrcDoc(htmlFile.content, files, htmlFile.path),
+      entryPath: htmlFile.path,
+    };
+  }
+
+  if (targetFile && lower.endsWith(".css")) {
+    return {
+      doc: buildCssPreviewHarness(targetFile),
+      entryPath: targetFile.path,
+    };
+  }
+
+  return null;
+}
 
 const MAX_OUTPUT_CHARS = 120_000;
 const MAX_INLINE_UPLOAD_BYTES = 2 * 1024 * 1024;
@@ -553,6 +601,9 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   stderr: "",
   stdin: "",
   htmlPreviewDoc: null,
+  liveServerActive: false,
+  liveServerEntryPath: null,
+  liveServerPort: 5500,
   bottomTabCode: "output",
   bottomCollapsed: true,
   breakpoints: {},
@@ -789,12 +840,29 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setCursorPosition: (cursorPosition) => set({ cursorPosition }),
   setBottomPanelHeight: (h) => set({ bottomPanelHeight: Math.max(120, Math.min(560, h)) }),
   setBottomCollapsed: (collapsed) => set({ bottomCollapsed: collapsed }),
-  setBottomTabCode: (tab) =>
+  setBottomTabCode: (tab) => {
     set((s) => ({
       bottomTabCode: tab,
       bottomTabSql: tab === "terminal" ? "terminal" : s.bottomTabSql,
       bottomCollapsed: false,
-    })),
+    }));
+    if (tab === "terminal") {
+      const st = get();
+      const sess = st.terminalSessions.find((t) => t.id === st.activeTerminalId) || st.terminalSessions[0];
+      if (sess) {
+        const projKey = st.activeProject?.id || st.localFolderName || "default";
+        const warmKey = `${projKey}|${sess.id}|${sess.shell}`;
+        if (!warmedShellKeys.has(warmKey)) {
+          warmedShellKeys.add(warmKey);
+          const syncFiles = syncedWorkspaceKeys.has(projKey)
+            ? st.files.filter((f) => f.dirty).map((f) => ({ path: f.path, content: f.content }))
+            : selectTerminalSyncFiles(st.files);
+          syncedWorkspaceKeys.add(projKey);
+          void api.warmTerminal(projKey, sess.shell, sess.cwdRel, syncFiles, sess.id).catch(() => {});
+        }
+      }
+    }
+  },
   setBottomTabSql: (tab) => set({ bottomTabSql: tab, bottomCollapsed: false }),
   setStdin: (stdin) => set({ stdin }),
   setRunMode: (runMode) => set({ runMode }),
@@ -929,6 +997,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       bottomTabSql: "terminal",
       bottomCollapsed: false,
     }));
+    const st = get();
+    const projKey = st.activeProject?.id || st.localFolderName || "default";
+    warmedShellKeys.add(`${projKey}|${id}|${shell}`);
+    const syncFiles = syncedWorkspaceKeys.has(projKey)
+      ? st.files.filter((f) => f.dirty).map((f) => ({ path: f.path, content: f.content }))
+      : selectTerminalSyncFiles(st.files);
+    syncedWorkspaceKeys.add(projKey);
+    void api.warmTerminal(projKey, shell, "", syncFiles, id).catch(() => {});
   },
   selectTerminalSession: (id) => {
     const found = get().terminalSessions.find((t) => t.id === id);
@@ -1087,7 +1163,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
     // Pure directory navigation (cd) uses fast cwd update
     const terminalProjectKey = activeProject?.id || localFolderName || "default";
-    const terminalSyncFiles = selectTerminalSyncFiles(files);
+    const alreadySynced = syncedWorkspaceKeys.has(terminalProjectKey);
+    const terminalSyncFiles = alreadySynced
+      ? files.filter((f) => f.dirty).map((f) => ({ path: f.path, content: f.content }))
+      : selectTerminalSyncFiles(files);
+    syncedWorkspaceKeys.add(terminalProjectKey);
     if (op === "cd" || op === "cd..") {
       try {
         const { result } = await api.execTerminal(
@@ -1095,7 +1175,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
           sess.shell,
           sess.cwdRel,
           cmd,
-          terminalSyncFiles
+          terminalSyncFiles,
+          sess.id
         );
         if (result.stdout) appendToActiveTerminal(result.stdout, "output");
         if (result.stderr) appendToActiveTerminal(result.stderr, "error");
@@ -1110,7 +1191,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       return;
     }
 
-    // Stream shell execution live so interactive stdin/prompts work like VS Code Terminal
+    // Stream shell execution live via persistent warm shell + SSE
     if (activeEventSource) {
       activeEventSource.close();
       activeEventSource = null;
@@ -1130,7 +1211,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         sess.shell,
         sess.cwdRel,
         cmd,
-        terminalSyncFiles
+        terminalSyncFiles,
+        sess.id
       );
       set({ activeJobId: job.id });
 
@@ -1643,6 +1725,19 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         void get().saveFile(path);
       }, get().editorSettings.autoSaveDelay || 1200);
     }
+
+    // Live Server auto-reload when HTML / CSS / JS changes
+    if (get().liveServerActive && /\.(html?|css|js)$/i.test(path)) {
+      if (liveReloadTimer) clearTimeout(liveReloadTimer);
+      liveReloadTimer = setTimeout(() => {
+        const st = get();
+        if (!st.liveServerActive) return;
+        const resolved = resolveLiveServerDocument(st.files, st.liveServerEntryPath || st.activeFilePath);
+        if (resolved) {
+          set({ htmlPreviewDoc: resolved.doc });
+        }
+      }, 160);
+    }
   },
 
   saveFile: async (targetPath) => {
@@ -2038,6 +2133,64 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   debugRestart: async () => {
     await get().stopExecution();
     await get().debugActiveFile();
+  },
+
+  startLiveServer: (targetPath) => {
+    const st = get();
+    const target = targetPath || st.activeFilePath;
+    const resolved = resolveLiveServerDocument(st.files, target);
+    if (!resolved) {
+      set({
+        ideNotice: "Open an .html or .css file to start Live Server.",
+      });
+      return;
+    }
+    set({
+      htmlPreviewDoc: resolved.doc,
+      liveServerActive: true,
+      liveServerEntryPath: resolved.entryPath,
+      execStatus: "running",
+      execRuntimeLabel: `Live Server :${st.liveServerPort}`,
+      execDurationSec: "0.01",
+      execCompletedOk: true,
+      stdout: `Live Server running at http://127.0.0.1:${st.liveServerPort}/${resolved.entryPath}\n`,
+      stderr: "",
+      bottomTabCode: "preview",
+      bottomCollapsed: false,
+      ideNotice: `Live Server active at http://127.0.0.1:${st.liveServerPort}/${resolved.entryPath}`,
+    });
+  },
+
+  stopLiveServer: () => {
+    set({
+      liveServerActive: false,
+      execStatus: "idle",
+      execRuntimeLabel: "",
+      ideNotice: "Live Server stopped.",
+    });
+  },
+
+  openLiveServerInBrowser: (targetPath) => {
+    const st = get();
+    const target = targetPath || st.liveServerEntryPath || st.activeFilePath;
+    const resolved = resolveLiveServerDocument(st.files, target);
+    if (!resolved) {
+      set({ ideNotice: "No HTML or CSS file found for Live Server." });
+      return;
+    }
+    set({
+      htmlPreviewDoc: resolved.doc,
+      liveServerActive: true,
+      liveServerEntryPath: resolved.entryPath,
+      bottomTabCode: "preview",
+      bottomCollapsed: false,
+    });
+    if (typeof window !== "undefined") {
+      const blob = new Blob([resolved.doc], { type: "text/html;charset=utf-8" });
+      const blobUrl = URL.createObjectURL(blob);
+      window.open(blobUrl, "_blank", "noopener,noreferrer");
+      setTimeout(() => URL.revokeObjectURL(blobUrl), 60_000);
+    }
   },
 
   runActiveFile: async (modeOverride) => {
