@@ -962,23 +962,167 @@ function InteractiveTerminalView({
       ? `C:\\CourceLink\\${projLabel}${locSuffix}>`
       : `PS CourceLink\\${projLabel}${locSuffix}>`;
 
-  const handleKeyDown = (e: React.KeyboardEvent<HTMLInputElement>) => {
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "l") {
+  const handleKeyDown = (e: React.KeyboardEvent<HTMLElement>) => {
+    const mod = e.ctrlKey || e.metaKey;
+    const key = e.key.toLowerCase();
+
+    // Ctrl+C: copy if selected, otherwise interrupt running process (SIGINT) or cancel idle line (^C)
+    if (mod && key === "c" && !e.shiftKey) {
+      const selText = window.getSelection()?.toString() || "";
+      if (selText.length > 0) {
+        e.preventDefault();
+        e.stopPropagation();
+        void navigator.clipboard?.writeText(selText);
+        window.getSelection()?.removeAllRanges();
+        inputRef.current?.focus();
+        return;
+      }
       e.preventDefault();
+      e.stopPropagation();
+      if (isWaitingInput) {
+        onStop();
+      } else {
+        useIdeStore.getState().appendToActiveTerminal(`${promptPrefix} ${input}^C\n`, "input");
+        setInput("");
+        setHistIdx(-1);
+      }
+      return;
+    }
+
+    // Ctrl+Shift+C: force copy selection
+    if (mod && e.shiftKey && key === "c") {
+      const selText = window.getSelection()?.toString() || "";
+      if (selText) {
+        e.preventDefault();
+        e.stopPropagation();
+        void navigator.clipboard?.writeText(selText);
+      }
+      return;
+    }
+
+    // Ctrl+Shift+V or Ctrl+V when container focused: paste clipboard into terminal input
+    if ((mod && e.shiftKey && key === "v") || (mod && key === "v" && document.activeElement !== inputRef.current)) {
+      e.preventDefault();
+      e.stopPropagation();
+      void navigator.clipboard?.readText().then((clip) => {
+        if (!clip) return;
+        const cleanClip = clip.replace(/\r\n/g, "\n");
+        const firstLine = cleanClip.split("\n")[0];
+        setInput((prev) => prev + firstLine);
+        inputRef.current?.focus();
+      }).catch(() => {});
+      return;
+    }
+
+    // Ctrl+L: clear terminal scrollback
+    if (mod && key === "l") {
+      e.preventDefault();
+      e.stopPropagation();
       onClear();
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "c" && !window.getSelection()?.toString() && isWaitingInput) {
+
+    // Ctrl+D: send EOF to running process
+    if (mod && key === "d") {
       e.preventDefault();
-      onStop();
+      e.stopPropagation();
+      if (isWaitingInput) {
+        onSendStdin("", true);
+      }
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "d" && isWaitingInput) {
+
+    // Ctrl+U: clear from start of line to cursor
+    if (mod && key === "u") {
       e.preventDefault();
-      onSendStdin("", true);
+      e.stopPropagation();
+      const pos = inputRef.current?.selectionStart ?? input.length;
+      setInput((prev) => prev.slice(pos));
+      requestAnimationFrame(() => inputRef.current?.setSelectionRange(0, 0));
       return;
     }
+
+    // Ctrl+K: delete from cursor to end (or clear screen if input empty)
+    if (mod && key === "k") {
+      e.preventDefault();
+      e.stopPropagation();
+      if (!input) {
+        onClear();
+      } else {
+        const pos = inputRef.current?.selectionStart ?? input.length;
+        setInput((prev) => prev.slice(0, pos));
+      }
+      return;
+    }
+
+    // Ctrl+W or Ctrl+Backspace: delete previous word
+    if (mod && (key === "w" || e.key === "Backspace")) {
+      e.preventDefault();
+      e.stopPropagation();
+      const pos = inputRef.current?.selectionStart ?? input.length;
+      const before = input.slice(0, pos);
+      const after = input.slice(pos);
+      const trimmedEnd = before.replace(/\s+$/, "");
+      const cutIdx = Math.max(0, trimmedEnd.lastIndexOf(" ") + 1);
+      const nextVal = before.slice(0, cutIdx) + after;
+      setInput(nextVal);
+      requestAnimationFrame(() => inputRef.current?.setSelectionRange(cutIdx, cutIdx));
+      return;
+    }
+
+    // Ctrl+A / Ctrl+E: move cursor to start / end (preserve Ctrl+A when selecting input? Move start like Readline/Bash/PSReadLine)
+    if (mod && key === "a") {
+      e.preventDefault();
+      e.stopPropagation();
+      inputRef.current?.focus();
+      inputRef.current?.setSelectionRange(0, 0);
+      return;
+    }
+    if (mod && key === "e") {
+      e.preventDefault();
+      e.stopPropagation();
+      inputRef.current?.focus();
+      const len = input.length;
+      inputRef.current?.setSelectionRange(len, len);
+      return;
+    }
+
     if (isWaitingInput) return;
+
+    // Tab: autocomplete file or folder name inside current working directory
+    if (e.key === "Tab") {
+      e.preventDefault();
+      e.stopPropagation();
+      const parts = input.split(/\s+/);
+      const token = parts[parts.length - 1] || "";
+      const st = useIdeStore.getState();
+      const cwdPrefix = activeTerm?.cwdRel ? `${activeTerm.cwdRel}/` : "";
+      const candidates = new Set<string>();
+      for (const dir of st.folders) {
+        if (dir.startsWith(cwdPrefix)) {
+          const rest = dir.slice(cwdPrefix.length);
+          const firstSeg = rest.split("/")[0];
+          if (firstSeg) candidates.add(firstSeg);
+        }
+      }
+      for (const f of st.files) {
+        if (f.path.startsWith(cwdPrefix)) {
+          const rest = f.path.slice(cwdPrefix.length);
+          const firstSeg = rest.split("/")[0];
+          if (firstSeg) candidates.add(firstSeg);
+        }
+      }
+      const match = Array.from(candidates)
+        .sort((a, b) => a.localeCompare(b))
+        .find((c) => c.toLowerCase().startsWith(token.toLowerCase()));
+      if (match) {
+        const quoted = match.includes(" ") ? `"${match}"` : match;
+        parts[parts.length - 1] = quoted;
+        setInput(parts.join(" "));
+      }
+      return;
+    }
+
     const hist = activeTerm?.history || [];
     if (e.key === "ArrowUp" && hist.length > 0) {
       e.preventDefault();
@@ -1000,10 +1144,37 @@ function InteractiveTerminalView({
   };
 
   return (
-    <div className="h-full min-h-0 flex overflow-hidden bg-[#0a0c10]">
+    <div
+      data-terminal-root="true"
+      tabIndex={-1}
+      onKeyDown={(e) => {
+        if (e.target !== inputRef.current) {
+          handleKeyDown(e);
+        }
+      }}
+      className="h-full min-h-0 flex overflow-hidden bg-[#0a0c10] focus:outline-none"
+    >
       {/* Main Interactive Shell Area — inline cursor just like VS Code / xterm */}
       <div
-        onClick={() => inputRef.current?.focus()}
+        onMouseUp={() => {
+          const sel = window.getSelection()?.toString();
+          if (!sel) inputRef.current?.focus();
+        }}
+        onContextMenu={(e) => {
+          e.preventDefault();
+          const sel = window.getSelection()?.toString() || "";
+          if (sel) {
+            void navigator.clipboard?.writeText(sel);
+            window.getSelection()?.removeAllRanges();
+          } else {
+            void navigator.clipboard?.readText().then((clip) => {
+              if (!clip) return;
+              const firstLine = clip.replace(/\r\n/g, "\n").split("\n")[0];
+              setInput((prev) => prev + firstLine);
+              inputRef.current?.focus();
+            }).catch(() => {});
+          }
+        }}
         className={`flex-1 min-h-0 flex overflow-hidden cursor-text ${
           terminalSplitOpen ? "divide-x divide-[#232834]" : ""
         }`}
