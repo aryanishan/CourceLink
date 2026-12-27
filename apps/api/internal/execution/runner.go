@@ -826,6 +826,9 @@ func sandboxedEnvWithBins(workDir, cwdDir string) []string {
 	env = append(env,
 		"COURCELINK_SANDBOX=1",
 		"PYTHONUNBUFFERED=1",
+		"FORCE_COLOR=1",
+		"TERM=xterm-256color",
+		"COLORTERM=truecolor",
 	)
 	if os.Getenv("GOCACHE") == "" {
 		env = append(env, "GOCACHE="+filepath.Join(workDir, ".gocache"))
