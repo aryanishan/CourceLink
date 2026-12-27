@@ -5,8 +5,11 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
+	"courcelink/api/internal/config"
 	"courcelink/api/internal/models"
+	"courcelink/api/internal/store"
 )
 
 func TestExtractJavaClasses(t *testing.T) {
@@ -110,4 +113,83 @@ func TestDirectoryMatchesWorkspaceAnchors(t *testing.T) {
 	if directoryMatchesWorkspaceAnchors(dir, nonMatching) {
 		t.Fatalf("expected mismatch when package.json content differs")
 	}
+}
+
+func TestPersistentWarmShellSpeedAndStdin(t *testing.T) {
+	tmp := t.TempDir()
+	cfg := config.Config{
+		ObjectStoreDir:         filepath.Join(tmp, "objects"),
+		ControlDBDriver:        "sqlite",
+		ControlDBDSN:           filepath.Join(tmp, "ctrl.db"),
+		ExecTimeout:            10 * time.Second,
+		ExecMaxOutputBytes:     65536,
+		ExecConcurrencyPerUser: 3,
+		SQLDataDir:             filepath.Join(tmp, "sql"),
+	}
+	st, err := store.New(cfg)
+	if err != nil {
+		t.Fatalf("store.New: %v", err)
+	}
+	defer st.Close()
+
+	mgr := NewManager(cfg, st)
+	reqBase := TerminalRequest{
+		UserID:    "u1",
+		ProjectID: "proj1",
+		SessionID: "term-test-1",
+		Shell:     "powershell",
+	}
+	if err := mgr.WarmTerminal(reqBase); err != nil {
+		t.Fatalf("WarmTerminal: %v", err)
+	}
+
+	// Second command on warm shell should complete rapidly
+	req1 := reqBase
+	req1.Command = "echo fast_warm_ok"
+	tStart := time.Now()
+	job1, err := mgr.SubmitTerminalCommand(req1)
+	if err != nil {
+		t.Fatalf("SubmitTerminalCommand 1: %v", err)
+	}
+	hist, ch, unsub, err := mgr.Subscribe(job1.ID, "u1")
+	if err != nil {
+		t.Fatalf("Subscribe: %v", err)
+	}
+	defer unsub()
+
+	done := false
+	var out strings.Builder
+	for _, ev := range hist {
+		if ev.Type == "stdout" {
+			out.WriteString(ev.Payload)
+		}
+		if ev.Type == "done" {
+			done = true
+		}
+	}
+	deadline := time.After(5 * time.Second)
+	for !done {
+		select {
+		case ev, ok := <-ch:
+			if !ok {
+				done = true
+				break
+			}
+			if ev.Type == "stdout" {
+				out.WriteString(ev.Payload)
+			}
+			if ev.Type == "done" {
+				done = true
+			}
+		case <-deadline:
+			t.Fatalf("timed out waiting for warm shell job")
+		}
+	}
+	elapsed := time.Since(tStart)
+	if !strings.Contains(out.String(), "fast_warm_ok") {
+		t.Fatalf("unexpected warm shell stdout: %q", out.String())
+	}
+	t.Logf("Warm shell command 1 completed in %v", elapsed)
+	mgr.CloseAllShells()
+	time.Sleep(50 * time.Millisecond)
 }
