@@ -87,18 +87,16 @@ export function CodeEditorPane() {
     setMinimapEnabled,
     columnSelection,
     ctrlClickMultiCursor,
-    editorSplitRight,
-    setEditorSplitRight,
-    activeEditorGroup,
-    setActiveEditorGroup,
-    splitTabs,
-    splitActiveFilePath,
-    splitRatio,
-    setSplitRatio,
-    selectSplitFile,
-    closeSplitTab,
-    openFileInGroup,
-    reorderTab,
+    editorGroups,
+    activeGroupIndex,
+    setActiveGroupIndex,
+    splitGroupRight,
+    closeEditorGroup,
+    openFileInGroupIndex,
+    closeTabInGroup,
+    reorderTabInGroup,
+    resizeAdjacentGroups,
+    equalizeEditorGroups,
     setActivityView,
     setCommandPaletteOpen,
     editorSettings,
@@ -110,7 +108,7 @@ export function CodeEditorPane() {
   const [addingTabFile, setAddingTabFile] = useState(false);
   const [newTabFilename, setNewTabFilename] = useState("");
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
-  const [dragOverZone, setDragOverZone] = useState<"group1" | "group2" | "split-right-edge" | null>(null);
+  const [dragTarget, setDragTarget] = useState<{ groupIdx: number; mode: "inside" | "split-right" } | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -462,30 +460,30 @@ export function CodeEditorPane() {
     setAddingTabFile(false);
   };
 
-  const resolvedSplitPath =
-    (splitActiveFilePath && files.some((f) => f.path === splitActiveFilePath) ? splitActiveFilePath : null) ||
-    splitTabs.find((p) => files.some((f) => f.path === p)) ||
-    files.find((f) => f.path !== activeFilePath)?.path ||
-    activeFile?.path ||
-    null;
+  const totalWeight = editorGroups.reduce((acc, g) => acc + g.weight, 0) || 1;
+  const splitterPxTotal = Math.max(0, editorGroups.length - 1) * 5;
 
-  const secondSplitFile =
-    editorSplitRight && resolvedSplitPath
-      ? files.find((f) => f.path === resolvedSplitPath) || activeFile
-      : null;
-
-  const handleStartSplitResize = (e: React.MouseEvent) => {
+  const handleStartGroupResize = (leftIdx: number, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     const container = splitContainerRef.current;
-    if (!container) return;
+    if (!container || leftIdx + 1 >= editorGroups.length) return;
     setIsDraggingSplit(true);
+
+    const snapshotGroups = editorGroups.slice();
+    const beforeWeight = snapshotGroups.slice(0, leftIdx).reduce((a, g) => a + g.weight, 0);
+    const pairWeight = snapshotGroups[leftIdx].weight + snapshotGroups[leftIdx + 1].weight;
+    const snapTotal = snapshotGroups.reduce((a, g) => a + g.weight, 0) || 1;
 
     const onMove = (ev: MouseEvent) => {
       const rect = container.getBoundingClientRect();
-      if (rect.width <= 0) return;
-      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
-      setSplitRatio(pct);
+      const availWidth = rect.width - splitterPxTotal;
+      if (availWidth <= 0) return;
+      const pairLeftPx = rect.left + (beforeWeight / snapTotal) * availWidth + leftIdx * 5;
+      const pairWidthPx = (pairWeight / snapTotal) * availWidth;
+      if (pairWidthPx <= 0) return;
+      const frac = (ev.clientX - pairLeftPx) / pairWidthPx;
+      resizeAdjacentGroups(leftIdx, frac);
     };
 
     const onUp = () => {
@@ -500,13 +498,19 @@ export function CodeEditorPane() {
 
   const extractDraggedFile = (
     e: React.DragEvent
-  ): { path: string; sourceGroup?: 1 | 2 } | null => {
+  ): { path: string; sourceGroupIdx?: number } | null => {
     const rawJson = e.dataTransfer.getData("application/x-courcelink-file");
     if (rawJson) {
       try {
-        const parsed = JSON.parse(rawJson) as { path?: string; sourceGroup?: 1 | 2 };
+        const parsed = JSON.parse(rawJson) as { path?: string; sourceGroup?: number; sourceGroupIdx?: number };
         if (parsed.path && files.some((f) => f.path === parsed.path)) {
-          return { path: parsed.path, sourceGroup: parsed.sourceGroup };
+          const srcIdx =
+            typeof parsed.sourceGroupIdx === "number"
+              ? parsed.sourceGroupIdx
+              : typeof parsed.sourceGroup === "number"
+              ? parsed.sourceGroup - 1
+              : undefined;
+          return { path: parsed.path, sourceGroupIdx: srcIdx };
         }
       } catch {
         // ignore invalid json
@@ -557,743 +561,578 @@ export function CodeEditorPane() {
         }
       `}</style>
 
-      {/* Left / Primary Editor Group */}
-      <div
-        onMouseDown={() => {
-          if (editorSplitRight && activeEditorGroup !== 1) setActiveEditorGroup(1);
-        }}
-        onDragOver={(e) => {
-          if (!isCourceLinkFileDrag(e)) return;
-          e.preventDefault();
-          e.dataTransfer.dropEffect = "copy";
-          if (!editorSplitRight) {
-            const rect = e.currentTarget.getBoundingClientRect();
-            const isRightEdge = e.clientX > rect.left + rect.width * 0.65;
-            setDragOverZone(isRightEdge ? "split-right-edge" : "group1");
-          } else {
-            setDragOverZone("group1");
-          }
-        }}
-        onDragLeave={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-            setDragOverZone(null);
-          }
-        }}
-        onDrop={(e) => {
-          e.preventDefault();
-          const zone = dragOverZone;
-          setDragOverZone(null);
-          const payload = extractDraggedFile(e);
-          if (!payload) return;
-          if (!editorSplitRight && zone === "split-right-edge") {
-            openFileInGroup(payload.path, 2);
-          } else {
-            openFileInGroup(payload.path, 1);
-          }
-        }}
-        style={editorSplitRight ? { width: `${splitRatio}%` } : undefined}
-        className={`${editorSplitRight ? "shrink-0" : "flex-1"} flex flex-col min-w-0 min-h-0 relative`}
-      >
-      {dragOverZone === "group1" && (
-        <div className="pointer-events-none absolute inset-0 z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/10 flex items-center justify-center">
-          <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
-            Drop to open in Left Editor
-          </span>
-        </div>
-      )}
-      {dragOverZone === "split-right-edge" && !editorSplitRight && (
-        <div className="pointer-events-none absolute top-0 bottom-0 right-0 w-[35%] z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/15 flex items-center justify-center">
-          <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
-            Drop to Open Split Right
-          </span>
-        </div>
-      )}
-      {/* Unified 40px Tab Bar */}
-      <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
-        <div className="flex items-center h-full overflow-x-auto">
-          {openTabs.map((tabPath) => {
-            const f = files.find((x) => x.path === tabPath);
-            const active = tabPath === activeFilePath;
-            const tabName = tabPath.split("/").pop() || tabPath;
-            return (
+      {editorGroups.map((group, gIdx) => {
+        const isPrimaryGroup = gIdx === 0;
+        const isFocusedGroup = gIdx === activeGroupIndex;
+        const groupPct = Math.round((group.weight / totalWeight) * 100);
+        const groupWidthExpr =
+          editorGroups.length === 1
+            ? undefined
+            : `calc(${(group.weight / totalWeight) * 100}% - ${(splitterPxTotal * group.weight) / totalWeight}px)`;
+
+        const grpFile = group.activeFilePath
+          ? files.find((f) => f.path === group.activeFilePath) || null
+          : null;
+        const grpDetected = grpFile
+          ? detectLanguageClient(
+              grpFile.path,
+              files.map((f) => f.path)
+            )
+          : null;
+        const grpIsSql =
+          grpDetected?.language.language_id === "sql" ||
+          (isPrimaryGroup && activeMode === "sql" && !grpFile);
+        const grpMode = grpIsSql ? "sql" : grpDetected?.language.editor_mode || "plaintext";
+        const grpValue = grpFile ? grpFile.content : grpIsSql ? sqlContent : "";
+        const grpPath = grpFile
+          ? isPrimaryGroup
+            ? grpFile.path
+            : `split-${group.id}::${grpFile.path}`
+          : grpIsSql
+          ? "__sql_scratch__.sql"
+          : `__empty_${group.id}__`;
+        const isDragInside = dragTarget?.groupIdx === gIdx && dragTarget.mode === "inside";
+        const isDragSplitEdge = dragTarget?.groupIdx === gIdx && dragTarget.mode === "split-right";
+
+        return (
+          <React.Fragment key={group.id}>
+            {gIdx > 0 && (
               <div
-                key={tabPath}
-                draggable
-                onDragStart={(e) => {
-                  e.stopPropagation();
-                  e.dataTransfer.setData(
-                    "application/x-courcelink-file",
-                    JSON.stringify({ path: tabPath, sourceGroup: 1 })
-                  );
-                  e.dataTransfer.setData("text/plain", tabPath);
-                  e.dataTransfer.effectAllowed = "copyMove";
-                }}
-                onDragOver={(e) => {
-                  if (!isCourceLinkFileDrag(e)) return;
-                  e.preventDefault();
-                }}
-                onDrop={(e) => {
-                  e.preventDefault();
-                  e.stopPropagation();
-                  setDragOverZone(null);
-                  const payload = extractDraggedFile(e);
-                  if (!payload) return;
-                  if (payload.sourceGroup === 1) {
-                    reorderTab(1, payload.path, tabPath);
-                  } else {
-                    openFileInGroup(payload.path, 1);
-                  }
-                }}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  selectFile(tabPath, 1);
-                }}
-                className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
-                  active
-                    ? "bg-[#0a0c10] text-[#f0f2f5]"
-                    : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
+                role="separator"
+                aria-orientation="vertical"
+                aria-label={`Resize split pane ${gIdx} and ${gIdx + 1}`}
+                onMouseDown={(e) => handleStartGroupResize(gIdx - 1, e)}
+                onDoubleClick={equalizeEditorGroups}
+                title="Drag to resize split panes (double-click to equalize all)"
+                className={`w-[5px] shrink-0 cursor-col-resize relative group flex items-center justify-center border-l border-[#232834] transition-colors ${
+                  isDraggingSplit ? "bg-[#F2B441]/50" : "bg-[#0a0c10] hover:bg-[#F2B441]/40"
                 }`}
               >
-                {active && (
-                  <span
-                    className={`absolute top-0 left-0 right-0 h-[2px] ${
-                      !editorSplitRight || activeEditorGroup === 1 ? "bg-[#F2B441]" : "bg-[#F2B441]/40"
-                    }`}
-                  />
-                )}
-                <FileTypeIcon filename={tabName} />
-                <span>{tabName}</span>
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    closeTab(tabPath);
-                  }}
-                  className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-                  title="Close tab"
-                >
-                  {f?.dirty ? (
-                    <>
-                      <span className="w-1.5 h-1.5 rounded-full bg-[#F2B441] group-hover:hidden" />
-                      <X className="w-3 h-3 hidden group-hover:block" />
-                    </>
-                  ) : (
-                    <X className="w-3 h-3" />
-                  )}
-                </button>
+                <div className="w-[1px] h-10 bg-[#343b55] group-hover:bg-[#F2B441] transition-colors" />
               </div>
-            );
-          })}
-
-          {addingTabFile ? (
-            <form onSubmit={handleCreateTabFile} className="px-2">
-              <input
-                type="text"
-                autoFocus
-                value={newTabFilename}
-                onChange={(e) => setNewTabFilename(e.target.value)}
-                onBlur={() => {
-                  setAddingTabFile(false);
-                  setNewTabFilename("");
-                }}
-                onKeyDown={(e) => {
-                  if (e.key === "Escape") {
-                    setAddingTabFile(false);
-                    setNewTabFilename("");
-                  }
-                }}
-                placeholder="name.ext"
-                className="w-28 px-2 py-1 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
-              />
-            </form>
-          ) : (
-            <button
-              type="button"
-              onClick={() => setAddingTabFile(true)}
-              title="New file by extension"
-              className="mx-1.5 p-1 rounded-[6px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-            >
-              <Plus className="w-3.5 h-3.5" />
-            </button>
-          )}
-        </div>
-
-        {/* Floating VS Code Interactive Debug Toolbar when Paused Line-by-Line */}
-        {debugPaused && (
-          <div className="mx-2 px-2 py-1 rounded-[6px] bg-[#181c24] border border-[#F2B441]/50 flex items-center gap-1 shrink-0">
-            <span className="text-[11px] font-mono text-[#F2B441] pr-1.5 border-r border-[#232834]">
-              Line {debugActiveLine} ({debugStepIndex + 1}/{debugSteps.length})
-            </span>
-            <button
-              type="button"
-              onClick={debugContinue}
-              title="Continue (F5)"
-              className="p-1 rounded hover:bg-[#232834] text-[#72D690]"
-            >
-              <Play className="w-3.5 h-3.5 fill-current" />
-            </button>
-            <button
-              type="button"
-              onClick={debugStepOver}
-              title="Step Over (F10)"
-              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
-            >
-              <ArrowRight className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={debugStepInto}
-              title="Step Into (F11)"
-              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
-            >
-              <ArrowDownToLine className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={debugStepOut}
-              title="Step Out (Shift+F11)"
-              className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
-            >
-              <ArrowUpFromLine className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void debugRestart()}
-              title="Restart Debugging (Ctrl+Shift+F5)"
-              className="p-1 rounded hover:bg-[#232834] text-[#F2B441]"
-            >
-              <RotateCcw className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => void stopExecution()}
-              title="Stop Debugging (Shift+F5)"
-              className="p-1 rounded hover:bg-[#232834] text-[#FF7A8A]"
-            >
-              <Square className="w-3 h-3 fill-current" />
-            </button>
-          </div>
-        )}
-
-        {isSqlFile && (
-          <div className="px-2 flex items-center gap-2 shrink-0">
-            {savingQueryName ? (
-              <form
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  saveCurrentSqlQuery(queryName);
-                  setQueryName("");
-                  setSavingQueryName(false);
-                }}
-                className="flex items-center gap-1"
-              >
-                <input
-                  type="text"
-                  autoFocus
-                  value={queryName}
-                  onChange={(e) => setQueryName(e.target.value)}
-                  placeholder="Query name..."
-                  className="px-2 py-0.5 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] text-[12px] text-[#f0f2f5] focus:outline-none"
-                />
-                <button
-                  type="submit"
-                  className="px-2.5 py-0.5 rounded-[6px] bg-[#F2B441] text-[#0a0c10] text-[11px] font-semibold"
-                >
-                  Save
-                </button>
-              </form>
-            ) : (
-              <button
-                type="button"
-                onClick={() => setSavingQueryName(true)}
-                className="px-2.5 py-1 rounded-[6px] hover:bg-[#181c24] text-[12px] text-[#8b949e] hover:text-[#f0f2f5] flex items-center gap-1"
-              >
-                <BookmarkPlus className="w-3.5 h-3.5" /> Save Query
-              </button>
             )}
-          </div>
-        )}
 
-        {/* VS Code Tab Bar Right Editor Actions */}
-        {(activeFile || isSqlFile) && !editorSplitRight && (
-          <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
-            <button
-              type="button"
-              onClick={() => editorBridge.runAction("editor.action.formatDocument")}
-              title="Format Document (Shift+Alt+F)"
-              className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-            >
-              <AlignLeft className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setWordWrap(!wordWrap)}
-              title={`Toggle Word Wrap (Alt+Z)`}
-              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
-                wordWrap ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
-              }`}
-            >
-              <WrapText className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setMinimapEnabled(!minimapEnabled)}
-              title="Toggle Minimap"
-              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
-                minimapEnabled ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
-              }`}
-            >
-              <MapIcon className="w-3.5 h-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={() => setEditorSplitRight(!editorSplitRight)}
-              title="Split Editor Right"
-              className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
-                editorSplitRight ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
-              }`}
-            >
-              <Columns2 className="w-3.5 h-3.5" />
-            </button>
-          </div>
-        )}
-      </div>
-
-      {/* VS Code Breadcrumbs Bar */}
-      {activeFile && (
-        <div className="h-[24px] px-3 bg-[#0a0c10] border-b border-[#232834]/70 flex items-center gap-1 text-[11.5px] text-[#8b949e] overflow-x-auto select-none shrink-0">
-          {activeFile.path.split("/").map((segment, idx, arr) => {
-            const isLast = idx === arr.length - 1;
-            return (
-              <React.Fragment key={`${segment}-${idx}`}>
-                {idx > 0 && <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />}
-                <button
-                  type="button"
-                  onClick={() => {
-                    if (!isLast) setActivityView("explorer");
-                    else setCommandPaletteOpen(true);
-                  }}
-                  className={`flex items-center gap-1 px-1 rounded hover:bg-[#181c24] hover:text-[#f0f2f5] shrink-0 ${
-                    isLast ? "text-[#f0f2f5] font-medium" : ""
-                  }`}
-                >
-                  {isLast && <FileTypeIcon filename={segment} className="w-3.5 h-3.5" />}
-                  <span>{segment}</span>
-                </button>
-              </React.Fragment>
-            );
-          })}
-          {currentSymbol && (
-            <>
-              <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />
-              <button
-                type="button"
-                onClick={() => editorBridge.revealLine(currentSymbol.line, 1)}
-                className="flex items-center gap-1 px-1 rounded hover:bg-[#181c24] text-[#F2B441] font-mono shrink-0"
-                title={`Jump to ${currentSymbol.name} (line ${currentSymbol.line})`}
-              >
-                <Braces className="w-3 h-3 shrink-0" />
-                <span>{currentSymbol.name}</span>
-              </button>
-            </>
-          )}
-        </div>
-      )}
-
-      {/* Active SQL Challenge Banner (shown only when a challenge is active) */}
-      {isSqlFile && activeChallenge && (
-        <div className="bg-[#11141a] border-b border-[#232834] px-4 py-2.5 space-y-1.5 shrink-0">
-          <div className="flex items-start justify-between gap-3">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2">
-                <span className="px-2 py-0.5 rounded-[4px] bg-[#181c24] text-[#F2B441] text-[10px] font-semibold uppercase">
-                  {activeChallenge.difficulty}
-                </span>
-                <span className="text-[11px] text-[#8b949e]">{activeChallenge.topic}</span>
-                <h3 className="text-[13px] font-semibold text-[#f0f2f5]">{activeChallenge.title}</h3>
-              </div>
-              <p className="text-[12px] text-[#8b949e] leading-relaxed">
-                {activeChallenge.prompt_markdown}
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => void selectChallenge(null)}
-              className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-              title="Exit challenge mode"
-            >
-              <X className="w-4 h-4" />
-            </button>
-          </div>
-
-          {activeChallenge.hints && activeChallenge.hints.length > 0 && (
-            <div className="flex items-center gap-3">
-              <button
-                type="button"
-                onClick={() =>
-                  setShowHintIdx((prev) => (prev < activeChallenge.hints.length ? prev + 1 : 0))
-                }
-                className="inline-flex items-center gap-1 text-[11px] text-[#F2B441] hover:underline"
-              >
-                <Lightbulb className="w-3.5 h-3.5" />
-                {showHintIdx === 0
-                  ? "Show Hint"
-                  : showHintIdx < activeChallenge.hints.length
-                  ? "Next Hint"
-                  : "Hide Hints"}
-              </button>
-              {showHintIdx > 0 && (
-                <span className="text-[11px] text-[#f0f2f5] flex items-center gap-1">
-                  <HelpCircle className="w-3 h-3 text-[#F2B441] shrink-0" />
-                  {activeChallenge.hints[showHintIdx - 1]}
-                </span>
-              )}
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Monaco Editor (Left / Primary Group) */}
-      <div className={`flex-1 min-h-0 flex relative overflow-hidden ${editorSettings.fontItalic ? "italic" : ""}`}>
-        <div className="flex-1 min-w-0 min-h-0 relative">
-          {!activeFile && !isSqlFile ? (
-            <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
-              <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
-              <p className="text-[12px] max-w-sm">
-                Select a file from Explorer or click <strong>+</strong> to create a file by extension ({getExtLabel(".py")}, .cpp, .java, .sql).
-              </p>
-            </div>
-          ) : activeFile && detected?.language.language_id === "jupyter" ? (
-            <div className="absolute inset-0">
-              <NotebookEditorPane file={activeFile} />
-            </div>
-          ) : (
             <div
-              className="absolute inset-0"
-              onContextMenu={openEditorContextMenu}
+              onMouseDown={() => {
+                if (activeGroupIndex !== gIdx) setActiveGroupIndex(gIdx);
+              }}
+              onDragOver={(e) => {
+                if (!isCourceLinkFileDrag(e)) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = "copy";
+                const rect = e.currentTarget.getBoundingClientRect();
+                const isRightEdge = e.clientX > rect.left + rect.width * 0.72;
+                setDragTarget({
+                  groupIdx: gIdx,
+                  mode: isRightEdge ? "split-right" : "inside",
+                });
+              }}
+              onDragLeave={(e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                  setDragTarget((prev) => (prev?.groupIdx === gIdx ? null : prev));
+                }
+              }}
+              onDrop={(e) => {
+                e.preventDefault();
+                const curTarget = dragTarget;
+                setDragTarget(null);
+                const payload = extractDraggedFile(e);
+                if (!payload) return;
+                if (curTarget?.groupIdx === gIdx && curTarget.mode === "split-right") {
+                  splitGroupRight(gIdx, payload.path);
+                } else {
+                  openFileInGroupIndex(payload.path, gIdx);
+                }
+              }}
+              style={groupWidthExpr ? { width: groupWidthExpr } : undefined}
+              className={`${editorGroups.length === 1 ? "flex-1" : "shrink-0"} flex flex-col min-w-0 min-h-0 relative`}
             >
-              <Editor
-                path={editorModelPath}
-                height="100%"
-                theme={editorSettings.theme}
-                language={editorLanguage}
-                value={editorValue}
-                onMount={handleMount}
-                onChange={(val) => {
-                  const next = val ?? "";
-                  if (activeFile) {
-                    const st = useIdeStore.getState();
-                    if (st.activeFilePath !== activeFile.path) return;
-                    const stored = st.files.find((f) => f.path === activeFile.path)?.content ?? "";
-                    if (next === stored) return;
-                    updateFileContent(activeFile.path, next);
-                    if (isSqlFile) setSqlContent(next);
-                    const pos = editorRef.current?.getPosition?.();
-                    if (pos) {
-                      editorBridge.recordEditLocation({
-                        path: activeFile.path,
-                        line: pos.lineNumber,
-                        column: pos.column,
-                      });
-                    }
-                  } else if (isSqlFile) {
-                    setSqlContent(next);
-                  }
-                }}
-                options={{
-                  contextmenu: false,
-                  fontSize: editorSettings.fontSize,
-                  lineHeight: editorSettings.lineHeight,
-                  fontFamily: editorSettings.fontFamily,
-                  fontWeight: editorSettings.fontWeight,
-                  fontLigatures: editorSettings.fontLigatures,
-                  minimap: { enabled: minimapEnabled },
-                  glyphMargin: true,
-                  scrollBeyondLastLine: false,
-                  automaticLayout: true,
-                  tabSize: editorSettings.tabSize,
-                  insertSpaces: editorSettings.insertSpaces,
-                  lineNumbers: editorSettings.lineNumbers,
-                  cursorStyle: editorSettings.cursorStyle,
-                  cursorBlinking: editorSettings.cursorBlinking,
-                  renderWhitespace: editorSettings.renderWhitespace,
-                  bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
-                  autoClosingBrackets: editorSettings.autoClosingBrackets,
-                  smoothScrolling: editorSettings.smoothScrolling,
-                  wordWrap: wordWrap ? "on" : "off",
-                  columnSelection,
-                  multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
-                  renderLineHighlight: "line",
-                  padding: { top: 12 },
-                  overviewRulerBorder: false,
-                }}
-              />
-            </div>
-          )}
-        </div>
-      </div>
-      </div>
+              {isDragInside && (
+                <div className="pointer-events-none absolute inset-0 z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/10 flex items-center justify-center">
+                  <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
+                    Drop to open in Pane {gIdx + 1} (keeps existing tabs)
+                  </span>
+                </div>
+              )}
+              {isDragSplitEdge && (
+                <div className="pointer-events-none absolute top-0 bottom-0 right-0 w-[30%] min-w-[90px] z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/15 flex items-center justify-center">
+                  <span className="px-2.5 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[11.5px] font-medium text-[#F2B441] text-center">
+                    Drop to Split New Pane
+                  </span>
+                </div>
+              )}
 
-      {/* Draggable Vertical Splitter + Right Editor Group (VS Code Split Screen) */}
-      {editorSplitRight && (
-        <>
-          <div
-            role="separator"
-            aria-orientation="vertical"
-            aria-label="Resize split editor panes"
-            onMouseDown={handleStartSplitResize}
-            onDoubleClick={() => setSplitRatio(50)}
-            title="Drag to resize split panes (double-click to reset 50/50)"
-            className={`w-[5px] shrink-0 cursor-col-resize relative group flex items-center justify-center border-l border-[#232834] transition-colors ${
-              isDraggingSplit ? "bg-[#F2B441]/50" : "bg-[#0a0c10] hover:bg-[#F2B441]/40"
-            }`}
-          >
-            <div className="w-[1px] h-10 bg-[#343b55] group-hover:bg-[#F2B441] transition-colors" />
-          </div>
-
-          <div
-            onMouseDown={() => {
-              if (activeEditorGroup !== 2) setActiveEditorGroup(2);
-            }}
-            onDragOver={(e) => {
-              if (!isCourceLinkFileDrag(e)) return;
-              e.preventDefault();
-              e.dataTransfer.dropEffect = "copy";
-              setDragOverZone("group2");
-            }}
-            onDragLeave={(e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
-                setDragOverZone(null);
-              }
-            }}
-            onDrop={(e) => {
-              e.preventDefault();
-              setDragOverZone(null);
-              const payload = extractDraggedFile(e);
-              if (!payload) return;
-              openFileInGroup(payload.path, 2);
-            }}
-            style={{ width: `calc(${100 - splitRatio}% - 5px)` }}
-            className="shrink-0 flex flex-col min-w-0 min-h-0 bg-[#0a0c10] relative"
-          >
-            {dragOverZone === "group2" && (
-              <div className="pointer-events-none absolute inset-0 z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/10 flex items-center justify-center">
-                <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
-                  Drop to open in Right Split (keeps existing tabs)
-                </span>
-              </div>
-            )}
-            {/* Right Group 40px Tab Bar */}
-            <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
-              <div className="flex items-center h-full overflow-x-auto min-w-0">
-                {(splitTabs.length > 0 ? splitTabs : secondSplitFile ? [secondSplitFile.path] : []).map((tabPath) => {
-                  const f = files.find((x) => x.path === tabPath);
-                  const active = tabPath === secondSplitFile?.path;
-                  const tabName = tabPath.split("/").pop() || tabPath;
-                  return (
-                    <div
-                      key={tabPath}
-                      draggable
-                      onDragStart={(e) => {
-                        e.stopPropagation();
-                        e.dataTransfer.setData(
-                          "application/x-courcelink-file",
-                          JSON.stringify({ path: tabPath, sourceGroup: 2 })
-                        );
-                        e.dataTransfer.setData("text/plain", tabPath);
-                        e.dataTransfer.effectAllowed = "copyMove";
-                      }}
-                      onDragOver={(e) => {
-                        if (!isCourceLinkFileDrag(e)) return;
-                        e.preventDefault();
-                      }}
-                      onDrop={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setDragOverZone(null);
-                        const payload = extractDraggedFile(e);
-                        if (!payload) return;
-                        if (payload.sourceGroup === 2) {
-                          reorderTab(2, payload.path, tabPath);
-                        } else {
-                          openFileInGroup(payload.path, 2);
-                        }
-                      }}
-                      onClick={(e) => {
-                        e.stopPropagation();
-                        selectSplitFile(tabPath);
-                      }}
-                      className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
-                        active
-                          ? "bg-[#0a0c10] text-[#f0f2f5]"
-                          : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
-                      }`}
-                    >
-                      {active && (
-                        <span
-                          className={`absolute top-0 left-0 right-0 h-[2px] ${
-                            activeEditorGroup === 2 ? "bg-[#F2B441]" : "bg-[#F2B441]/40"
-                          }`}
-                        />
-                      )}
-                      <FileTypeIcon filename={tabName} />
-                      <span>{tabName}</span>
-                      <button
-                        type="button"
+              {/* 40px Group Tab Bar */}
+              <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
+                <div className="flex items-center h-full overflow-x-auto min-w-0">
+                  {group.tabs.map((tabPath) => {
+                    const f = files.find((x) => x.path === tabPath);
+                    const active = tabPath === group.activeFilePath;
+                    const tabName = tabPath.split("/").pop() || tabPath;
+                    return (
+                      <div
+                        key={tabPath}
+                        draggable
+                        onDragStart={(e) => {
+                          e.stopPropagation();
+                          e.dataTransfer.setData(
+                            "application/x-courcelink-file",
+                            JSON.stringify({ path: tabPath, sourceGroupIdx: gIdx })
+                          );
+                          e.dataTransfer.setData("text/plain", tabPath);
+                          e.dataTransfer.effectAllowed = "copyMove";
+                        }}
+                        onDragOver={(e) => {
+                          if (!isCourceLinkFileDrag(e)) return;
+                          e.preventDefault();
+                        }}
+                        onDrop={(e) => {
+                          e.preventDefault();
+                          e.stopPropagation();
+                          setDragTarget(null);
+                          const payload = extractDraggedFile(e);
+                          if (!payload) return;
+                          if (payload.sourceGroupIdx === gIdx) {
+                            reorderTabInGroup(gIdx, payload.path, tabPath);
+                          } else {
+                            openFileInGroupIndex(payload.path, gIdx);
+                          }
+                        }}
                         onClick={(e) => {
                           e.stopPropagation();
-                          closeSplitTab(tabPath);
+                          openFileInGroupIndex(tabPath, gIdx);
                         }}
-                        className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
-                        title="Close split tab"
-                      >
-                        {f?.dirty ? (
-                          <>
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#F2B441] group-hover:hidden" />
-                            <X className="w-3 h-3 hidden group-hover:block" />
-                          </>
-                        ) : (
-                          <X className="w-3 h-3" />
-                        )}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
-                <button
-                  type="button"
-                  onClick={() => setSplitRatio(50)}
-                  title={`Equalize Split (${Math.round(splitRatio)}% / ${Math.round(100 - splitRatio)}%)`}
-                  className="px-1.5 py-0.5 rounded-[5px] hover:bg-[#181c24] font-mono text-[10.5px] text-[#8b949e] hover:text-[#F2B441]"
-                >
-                  {Math.round(splitRatio)}/{Math.round(100 - splitRatio)}
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setWordWrap(!wordWrap)}
-                  title="Toggle Word Wrap (Alt+Z)"
-                  className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
-                    wordWrap ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
-                  }`}
-                >
-                  <WrapText className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setMinimapEnabled(!minimapEnabled)}
-                  title="Toggle Minimap"
-                  className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
-                    minimapEnabled ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
-                  }`}
-                >
-                  <MapIcon className="w-3.5 h-3.5" />
-                </button>
-                <button
-                  type="button"
-                  onClick={() => setEditorSplitRight(false)}
-                  title="Close Split Group"
-                  className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#F2B441] hover:text-[#FF7A8A]"
-                >
-                  <Columns2 className="w-3.5 h-3.5" />
-                </button>
-              </div>
-            </div>
-
-            {/* Right Group 24px Breadcrumbs */}
-            {secondSplitFile && (
-              <div className="h-[24px] px-3 bg-[#0a0c10] border-b border-[#232834]/70 flex items-center gap-1 text-[11.5px] text-[#8b949e] overflow-x-auto select-none shrink-0">
-                {secondSplitFile.path.split("/").map((segment, idx, arr) => {
-                  const isLast = idx === arr.length - 1;
-                  return (
-                    <React.Fragment key={`${segment}-${idx}`}>
-                      {idx > 0 && <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />}
-                      <span
-                        className={`flex items-center gap-1 px-1 shrink-0 ${
-                          isLast ? "text-[#f0f2f5] font-medium" : ""
+                        className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
+                          active
+                            ? "bg-[#0a0c10] text-[#f0f2f5]"
+                            : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
                         }`}
                       >
-                        {isLast && <FileTypeIcon filename={segment} className="w-3.5 h-3.5" />}
-                        <span>{segment}</span>
-                      </span>
-                    </React.Fragment>
-                  );
-                })}
-              </div>
-            )}
+                        {active && (
+                          <span
+                            className={`absolute top-0 left-0 right-0 h-[2px] ${
+                              isFocusedGroup ? "bg-[#F2B441]" : "bg-[#F2B441]/35"
+                            }`}
+                          />
+                        )}
+                        <FileTypeIcon filename={tabName} />
+                        <span>{tabName}</span>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            closeTabInGroup(tabPath, gIdx);
+                          }}
+                          className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                          title="Close tab"
+                        >
+                          {f?.dirty ? (
+                            <>
+                              <span className="w-1.5 h-1.5 rounded-full bg-[#F2B441] group-hover:hidden" />
+                              <X className="w-3 h-3 hidden group-hover:block" />
+                            </>
+                          ) : (
+                            <X className="w-3 h-3" />
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
 
-            {/* Right Group Editor Surface */}
-            <div className={`flex-1 min-h-0 relative ${editorSettings.fontItalic ? "italic" : ""}`}>
-              {!secondSplitFile ? (
-                <div className="h-full flex items-center justify-center text-[12px] text-[#8b949e]">
-                  Select a file from Explorer to open in this group.
+                  {isPrimaryGroup && (
+                    addingTabFile ? (
+                      <form onSubmit={handleCreateTabFile} className="px-2">
+                        <input
+                          type="text"
+                          autoFocus
+                          value={newTabFilename}
+                          onChange={(e) => setNewTabFilename(e.target.value)}
+                          onBlur={() => {
+                            setAddingTabFile(false);
+                            setNewTabFilename("");
+                          }}
+                          onKeyDown={(e) => {
+                            if (e.key === "Escape") {
+                              setAddingTabFile(false);
+                              setNewTabFilename("");
+                            }
+                          }}
+                          placeholder="name.ext"
+                          className="w-28 px-2 py-1 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] font-mono text-[12px] text-[#f0f2f5] focus:outline-none"
+                        />
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setAddingTabFile(true)}
+                        title="New file by extension"
+                        className="mx-1.5 p-1 rounded-[6px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                      >
+                        <Plus className="w-3.5 h-3.5" />
+                      </button>
+                    )
+                  )}
                 </div>
-              ) : detectLanguageClient(secondSplitFile.path).language.language_id === "jupyter" ? (
-                <div className="absolute inset-0">
-                  <NotebookEditorPane file={secondSplitFile} />
+
+                {/* Floating VS Code Interactive Debug Toolbar when Paused Line-by-Line */}
+                {isPrimaryGroup && debugPaused && (
+                  <div className="mx-2 px-2 py-1 rounded-[6px] bg-[#181c24] border border-[#F2B441]/50 flex items-center gap-1 shrink-0">
+                    <span className="text-[11px] font-mono text-[#F2B441] pr-1.5 border-r border-[#232834]">
+                      Line {debugActiveLine} ({debugStepIndex + 1}/{debugSteps.length})
+                    </span>
+                    <button
+                      type="button"
+                      onClick={debugContinue}
+                      title="Continue (F5)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#72D690]"
+                    >
+                      <Play className="w-3.5 h-3.5 fill-current" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={debugStepOver}
+                      title="Step Over (F10)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+                    >
+                      <ArrowRight className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={debugStepInto}
+                      title="Step Into (F11)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+                    >
+                      <ArrowDownToLine className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={debugStepOut}
+                      title="Step Out (Shift+F11)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#6FA8FF]"
+                    >
+                      <ArrowUpFromLine className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void debugRestart()}
+                      title="Restart Debugging (Ctrl+Shift+F5)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#F2B441]"
+                    >
+                      <RotateCcw className="w-3.5 h-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void stopExecution()}
+                      title="Stop Debugging (Shift+F5)"
+                      className="p-1 rounded hover:bg-[#232834] text-[#FF7A8A]"
+                    >
+                      <Square className="w-3 h-3 fill-current" />
+                    </button>
+                  </div>
+                )}
+
+                {isPrimaryGroup && isSqlFile && (
+                  <div className="px-2 flex items-center gap-2 shrink-0">
+                    {savingQueryName ? (
+                      <form
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          saveCurrentSqlQuery(queryName);
+                          setQueryName("");
+                          setSavingQueryName(false);
+                        }}
+                        className="flex items-center gap-1"
+                      >
+                        <input
+                          type="text"
+                          autoFocus
+                          value={queryName}
+                          onChange={(e) => setQueryName(e.target.value)}
+                          placeholder="Query name..."
+                          className="px-2 py-0.5 rounded-[6px] bg-[#0a0c10] border border-[#F2B441] text-[12px] text-[#f0f2f5] focus:outline-none"
+                        />
+                        <button
+                          type="submit"
+                          className="px-2.5 py-0.5 rounded-[6px] bg-[#F2B441] text-[#0a0c10] text-[11px] font-semibold"
+                        >
+                          Save
+                        </button>
+                      </form>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => setSavingQueryName(true)}
+                        className="px-2.5 py-1 rounded-[6px] hover:bg-[#181c24] text-[12px] text-[#8b949e] hover:text-[#f0f2f5] flex items-center gap-1"
+                      >
+                        <BookmarkPlus className="w-3.5 h-3.5" /> Save Query
+                      </button>
+                    )}
+                  </div>
+                )}
+
+                {/* Per-Group Right Actions: Split Right (+1 pane anytime!), Resize Equalizer, Format/Wrap/Minimap, Close Group */}
+                <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
+                  {editorGroups.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={equalizeEditorGroups}
+                      title="Click to equalize all split pane widths"
+                      className="px-1.5 py-0.5 rounded-[5px] hover:bg-[#181c24] font-mono text-[10.5px] text-[#8b949e] hover:text-[#F2B441]"
+                    >
+                      {groupPct}%
+                    </button>
+                  )}
+                  {isFocusedGroup && (
+                    <>
+                      <button
+                        type="button"
+                        onClick={() => editorBridge.runAction("editor.action.formatDocument")}
+                        title="Format Document (Shift+Alt+F)"
+                        className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                      >
+                        <AlignLeft className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setWordWrap(!wordWrap)}
+                        title="Toggle Word Wrap (Alt+Z)"
+                        className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                          wordWrap ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+                        }`}
+                      >
+                        <WrapText className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setMinimapEnabled(!minimapEnabled)}
+                        title="Toggle Minimap"
+                        className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                          minimapEnabled ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+                        }`}
+                      >
+                        <MapIcon className="w-3.5 h-3.5" />
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => splitGroupRight(gIdx)}
+                    title="Split Editor Right (Add New Pane)"
+                    className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#F2B441]"
+                  >
+                    <Columns2 className="w-3.5 h-3.5" />
+                  </button>
+                  {editorGroups.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => closeEditorGroup(gIdx)}
+                      title="Close This Split Group"
+                      className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#8b949e] hover:text-[#FF7A8A]"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                    </button>
+                  )}
                 </div>
-              ) : (
-                <div className="absolute inset-0" onContextMenu={openEditorContextMenu}>
-                  <Editor
-                    path={`split-${secondSplitFile.path}`}
-                    height="100%"
-                    theme={editorSettings.theme}
-                    language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
-                    value={secondSplitFile.content}
-                    onMount={(ed, monaco) => {
-                      registerMonacoTheme(monaco, editorSettings.theme);
-                      monaco.editor.setTheme(editorSettings.theme);
-                      ed.onDidFocusEditorText(() => {
-                        if (useIdeStore.getState().activeEditorGroup !== 2) {
-                          setActiveEditorGroup(2);
-                        }
-                      });
-                      ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-                        void saveFile(secondSplitFile.path);
-                      });
-                      ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
-                        setActiveEditorGroup(2);
-                        void runActiveFile();
-                      });
-                      ed.addCommand(monaco.KeyCode.F5, () => {
-                        setActiveEditorGroup(2);
-                        void debugActiveFile();
-                      });
-                    }}
-                    onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
-                    options={{
-                      contextmenu: false,
-                      fontSize: editorSettings.fontSize,
-                      lineHeight: editorSettings.lineHeight,
-                      fontFamily: editorSettings.fontFamily,
-                      fontWeight: editorSettings.fontWeight,
-                      fontLigatures: editorSettings.fontLigatures,
-                      minimap: { enabled: false },
-                      glyphMargin: true,
-                      scrollBeyondLastLine: false,
-                      automaticLayout: true,
-                      tabSize: editorSettings.tabSize,
-                      insertSpaces: editorSettings.insertSpaces,
-                      lineNumbers: editorSettings.lineNumbers,
-                      cursorStyle: editorSettings.cursorStyle,
-                      cursorBlinking: editorSettings.cursorBlinking,
-                      renderWhitespace: editorSettings.renderWhitespace,
-                      bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
-                      autoClosingBrackets: editorSettings.autoClosingBrackets,
-                      smoothScrolling: editorSettings.smoothScrolling,
-                      wordWrap: wordWrap ? "on" : "off",
-                      renderLineHighlight: "line",
-                      padding: { top: 12 },
-                      overviewRulerBorder: false,
-                    }}
-                  />
+              </div>
+
+              {/* Group 24px Breadcrumbs */}
+              {grpFile && (
+                <div className="h-[24px] px-3 bg-[#0a0c10] border-b border-[#232834]/70 flex items-center gap-1 text-[11.5px] text-[#8b949e] overflow-x-auto select-none shrink-0">
+                  {grpFile.path.split("/").map((segment, idx, arr) => {
+                    const isLast = idx === arr.length - 1;
+                    return (
+                      <React.Fragment key={`${segment}-${idx}`}>
+                        {idx > 0 && <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />}
+                        <button
+                          type="button"
+                          onClick={() => {
+                            if (!isLast) setActivityView("explorer");
+                            else setCommandPaletteOpen(true);
+                          }}
+                          className={`flex items-center gap-1 px-1 rounded hover:bg-[#181c24] hover:text-[#f0f2f5] shrink-0 ${
+                            isLast ? "text-[#f0f2f5] font-medium" : ""
+                          }`}
+                        >
+                          {isLast && <FileTypeIcon filename={segment} className="w-3.5 h-3.5" />}
+                          <span>{segment}</span>
+                        </button>
+                      </React.Fragment>
+                    );
+                  })}
+                  {isPrimaryGroup && currentSymbol && (
+                    <>
+                      <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />
+                      <button
+                        type="button"
+                        onClick={() => editorBridge.revealLine(currentSymbol.line, 1)}
+                        className="flex items-center gap-1 px-1 rounded hover:bg-[#181c24] text-[#F2B441] font-mono shrink-0"
+                        title={`Jump to ${currentSymbol.name} (line ${currentSymbol.line})`}
+                      >
+                        <Braces className="w-3 h-3 shrink-0" />
+                        <span>{currentSymbol.name}</span>
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
+
+              {/* Active SQL Challenge Banner */}
+              {isPrimaryGroup && grpIsSql && activeChallenge && (
+                <div className="bg-[#11141a] border-b border-[#232834] px-4 py-2.5 space-y-1.5 shrink-0">
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="space-y-1">
+                      <div className="flex items-center gap-2">
+                        <span className="px-2 py-0.5 rounded-[4px] bg-[#181c24] text-[#F2B441] text-[10px] font-semibold uppercase">
+                          {activeChallenge.difficulty}
+                        </span>
+                        <span className="text-[11px] text-[#8b949e]">{activeChallenge.topic}</span>
+                        <h3 className="text-[13px] font-semibold text-[#f0f2f5]">{activeChallenge.title}</h3>
+                      </div>
+                      <p className="text-[12px] text-[#8b949e] leading-relaxed">
+                        {activeChallenge.prompt_markdown}
+                      </p>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => void selectChallenge(null)}
+                      className="p-1 rounded hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                      title="Exit challenge mode"
+                    >
+                      <X className="w-4 h-4" />
+                    </button>
+                  </div>
+
+                  {activeChallenge.hints && activeChallenge.hints.length > 0 && (
+                    <div className="flex items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setShowHintIdx((prev) => (prev < activeChallenge.hints.length ? prev + 1 : 0))
+                        }
+                        className="inline-flex items-center gap-1 text-[11px] text-[#F2B441] hover:underline"
+                      >
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        {showHintIdx === 0
+                          ? "Show Hint"
+                          : showHintIdx < activeChallenge.hints.length
+                          ? "Next Hint"
+                          : "Hide Hints"}
+                      </button>
+                      {showHintIdx > 0 && (
+                        <span className="text-[11px] text-[#f0f2f5] flex items-center gap-1">
+                          <HelpCircle className="w-3 h-3 text-[#F2B441] shrink-0" />
+                          {activeChallenge.hints[showHintIdx - 1]}
+                        </span>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
+
+              {/* Editor Surface for Pane gIdx */}
+              <div className={`flex-1 min-h-0 flex relative overflow-hidden ${editorSettings.fontItalic ? "italic" : ""}`}>
+                <div className="flex-1 min-w-0 min-h-0 relative">
+                  {!grpFile && !grpIsSql ? (
+                    <div className="h-full flex flex-col items-center justify-center text-[#8b949e] select-none space-y-2 p-6 text-center">
+                      <p className="text-[14px] font-medium text-[#f0f2f5]">No file open</p>
+                      <p className="text-[12px] max-w-sm">
+                        Select or drag a file from Explorer, or click <strong>+</strong> to create one ({getExtLabel(".py")}, .cpp, .java, .sql).
+                      </p>
+                    </div>
+                  ) : grpFile && grpDetected?.language.language_id === "jupyter" ? (
+                    <div className="absolute inset-0">
+                      <NotebookEditorPane file={grpFile} />
+                    </div>
+                  ) : (
+                    <div className="absolute inset-0" onContextMenu={openEditorContextMenu}>
+                      <Editor
+                        path={grpPath}
+                        height="100%"
+                        theme={editorSettings.theme}
+                        language={grpMode}
+                        value={grpValue}
+                        onMount={(ed, monaco) => {
+                          if (isPrimaryGroup) {
+                            handleMount(ed, monaco);
+                          } else {
+                            registerMonacoTheme(monaco, editorSettings.theme);
+                            monaco.editor.setTheme(editorSettings.theme);
+                            ed.onDidFocusEditorText(() => {
+                              if (useIdeStore.getState().activeGroupIndex !== gIdx) {
+                                setActiveGroupIndex(gIdx);
+                              }
+                            });
+                            ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+                              if (grpFile) void saveFile(grpFile.path);
+                            });
+                            ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                              setActiveGroupIndex(gIdx);
+                              void runActiveFile();
+                            });
+                            ed.addCommand(monaco.KeyCode.F5, () => {
+                              setActiveGroupIndex(gIdx);
+                              void debugActiveFile();
+                            });
+                          }
+                        }}
+                        onChange={(val) => {
+                          const next = val ?? "";
+                          if (grpFile) {
+                            const st = useIdeStore.getState();
+                            const stored = st.files.find((f) => f.path === grpFile.path)?.content ?? "";
+                            if (next === stored) return;
+                            updateFileContent(grpFile.path, next);
+                            if (grpIsSql) setSqlContent(next);
+                            if (isPrimaryGroup) {
+                              const pos = editorRef.current?.getPosition?.();
+                              if (pos) {
+                                editorBridge.recordEditLocation({
+                                  path: grpFile.path,
+                                  line: pos.lineNumber,
+                                  column: pos.column,
+                                });
+                              }
+                            }
+                          } else if (grpIsSql) {
+                            setSqlContent(next);
+                          }
+                        }}
+                        options={{
+                          contextmenu: false,
+                          fontSize: editorSettings.fontSize,
+                          lineHeight: editorSettings.lineHeight,
+                          fontFamily: editorSettings.fontFamily,
+                          fontWeight: editorSettings.fontWeight,
+                          fontLigatures: editorSettings.fontLigatures,
+                          minimap: { enabled: minimapEnabled && editorGroups.length <= 2 },
+                          glyphMargin: true,
+                          scrollBeyondLastLine: false,
+                          automaticLayout: true,
+                          tabSize: editorSettings.tabSize,
+                          insertSpaces: editorSettings.insertSpaces,
+                          lineNumbers: editorSettings.lineNumbers,
+                          cursorStyle: editorSettings.cursorStyle,
+                          cursorBlinking: editorSettings.cursorBlinking,
+                          renderWhitespace: editorSettings.renderWhitespace,
+                          bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
+                          autoClosingBrackets: editorSettings.autoClosingBrackets,
+                          smoothScrolling: editorSettings.smoothScrolling,
+                          wordWrap: wordWrap ? "on" : "off",
+                          columnSelection,
+                          multiCursorModifier: ctrlClickMultiCursor ? "ctrlCmd" : "alt",
+                          renderLineHighlight: "line",
+                          padding: { top: 12 },
+                          overviewRulerBorder: false,
+                        }}
+                      />
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
-          </div>
-        </>
-      )}
+          </React.Fragment>
+        );
+      })}
 
       {/* VS Code / CourceLink Rich Editor Right-Click Context Menu */}
       {contextMenu && (
