@@ -97,6 +97,8 @@ export function CodeEditorPane() {
     setSplitRatio,
     selectSplitFile,
     closeSplitTab,
+    openFileInGroup,
+    reorderTab,
     setActivityView,
     setCommandPaletteOpen,
     editorSettings,
@@ -108,6 +110,7 @@ export function CodeEditorPane() {
   const [addingTabFile, setAddingTabFile] = useState(false);
   const [newTabFilename, setNewTabFilename] = useState("");
   const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const [dragOverZone, setDragOverZone] = useState<"group1" | "group2" | "split-right-edge" | null>(null);
   const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
@@ -495,6 +498,31 @@ export function CodeEditorPane() {
     window.addEventListener("mouseup", onUp);
   };
 
+  const extractDraggedFile = (
+    e: React.DragEvent
+  ): { path: string; sourceGroup?: 1 | 2 } | null => {
+    const rawJson = e.dataTransfer.getData("application/x-courcelink-file");
+    if (rawJson) {
+      try {
+        const parsed = JSON.parse(rawJson) as { path?: string; sourceGroup?: 1 | 2 };
+        if (parsed.path && files.some((f) => f.path === parsed.path)) {
+          return { path: parsed.path, sourceGroup: parsed.sourceGroup };
+        }
+      } catch {
+        // ignore invalid json
+      }
+    }
+    const plain = e.dataTransfer.getData("text/plain").trim();
+    if (plain && files.some((f) => f.path === plain)) {
+      return { path: plain };
+    }
+    return null;
+  };
+
+  const isCourceLinkFileDrag = (e: React.DragEvent) =>
+    e.dataTransfer.types.includes("application/x-courcelink-file") ||
+    e.dataTransfer.types.includes("text/plain");
+
   return (
     <div ref={splitContainerRef} className="flex-1 flex flex-row min-w-0 min-h-0 bg-[#0a0c10] relative">
       {isDraggingSplit && <div className="fixed inset-0 z-40 cursor-col-resize" />}
@@ -534,9 +562,52 @@ export function CodeEditorPane() {
         onMouseDown={() => {
           if (editorSplitRight && activeEditorGroup !== 1) setActiveEditorGroup(1);
         }}
+        onDragOver={(e) => {
+          if (!isCourceLinkFileDrag(e)) return;
+          e.preventDefault();
+          e.dataTransfer.dropEffect = "copy";
+          if (!editorSplitRight) {
+            const rect = e.currentTarget.getBoundingClientRect();
+            const isRightEdge = e.clientX > rect.left + rect.width * 0.65;
+            setDragOverZone(isRightEdge ? "split-right-edge" : "group1");
+          } else {
+            setDragOverZone("group1");
+          }
+        }}
+        onDragLeave={(e) => {
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+            setDragOverZone(null);
+          }
+        }}
+        onDrop={(e) => {
+          e.preventDefault();
+          const zone = dragOverZone;
+          setDragOverZone(null);
+          const payload = extractDraggedFile(e);
+          if (!payload) return;
+          if (!editorSplitRight && zone === "split-right-edge") {
+            openFileInGroup(payload.path, 2);
+          } else {
+            openFileInGroup(payload.path, 1);
+          }
+        }}
         style={editorSplitRight ? { width: `${splitRatio}%` } : undefined}
-        className={`${editorSplitRight ? "shrink-0" : "flex-1"} flex flex-col min-w-0 min-h-0`}
+        className={`${editorSplitRight ? "shrink-0" : "flex-1"} flex flex-col min-w-0 min-h-0 relative`}
       >
+      {dragOverZone === "group1" && (
+        <div className="pointer-events-none absolute inset-0 z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/10 flex items-center justify-center">
+          <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
+            Drop to open in Left Editor
+          </span>
+        </div>
+      )}
+      {dragOverZone === "split-right-edge" && !editorSplitRight && (
+        <div className="pointer-events-none absolute top-0 bottom-0 right-0 w-[35%] z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/15 flex items-center justify-center">
+          <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
+            Drop to Open Split Right
+          </span>
+        </div>
+      )}
       {/* Unified 40px Tab Bar */}
       <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
         <div className="flex items-center h-full overflow-x-auto">
@@ -547,6 +618,32 @@ export function CodeEditorPane() {
             return (
               <div
                 key={tabPath}
+                draggable
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  e.dataTransfer.setData(
+                    "application/x-courcelink-file",
+                    JSON.stringify({ path: tabPath, sourceGroup: 1 })
+                  );
+                  e.dataTransfer.setData("text/plain", tabPath);
+                  e.dataTransfer.effectAllowed = "copyMove";
+                }}
+                onDragOver={(e) => {
+                  if (!isCourceLinkFileDrag(e)) return;
+                  e.preventDefault();
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  setDragOverZone(null);
+                  const payload = extractDraggedFile(e);
+                  if (!payload) return;
+                  if (payload.sourceGroup === 1) {
+                    reorderTab(1, payload.path, tabPath);
+                  } else {
+                    openFileInGroup(payload.path, 1);
+                  }
+                }}
                 onClick={(e) => {
                   e.stopPropagation();
                   selectFile(tabPath, 1);
@@ -958,9 +1055,34 @@ export function CodeEditorPane() {
             onMouseDown={() => {
               if (activeEditorGroup !== 2) setActiveEditorGroup(2);
             }}
+            onDragOver={(e) => {
+              if (!isCourceLinkFileDrag(e)) return;
+              e.preventDefault();
+              e.dataTransfer.dropEffect = "copy";
+              setDragOverZone("group2");
+            }}
+            onDragLeave={(e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                setDragOverZone(null);
+              }
+            }}
+            onDrop={(e) => {
+              e.preventDefault();
+              setDragOverZone(null);
+              const payload = extractDraggedFile(e);
+              if (!payload) return;
+              openFileInGroup(payload.path, 2);
+            }}
             style={{ width: `calc(${100 - splitRatio}% - 5px)` }}
-            className="shrink-0 flex flex-col min-w-0 min-h-0 bg-[#0a0c10]"
+            className="shrink-0 flex flex-col min-w-0 min-h-0 bg-[#0a0c10] relative"
           >
+            {dragOverZone === "group2" && (
+              <div className="pointer-events-none absolute inset-0 z-30 border-2 border-dashed border-[#F2B441] bg-[#F2B441]/10 flex items-center justify-center">
+                <span className="px-3 py-1.5 rounded-[6px] bg-[#11141a]/95 border border-[#F2B441] text-[12px] font-medium text-[#F2B441]">
+                  Drop to open in Right Split (keeps existing tabs)
+                </span>
+              </div>
+            )}
             {/* Right Group 40px Tab Bar */}
             <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
               <div className="flex items-center h-full overflow-x-auto min-w-0">
@@ -971,6 +1093,32 @@ export function CodeEditorPane() {
                   return (
                     <div
                       key={tabPath}
+                      draggable
+                      onDragStart={(e) => {
+                        e.stopPropagation();
+                        e.dataTransfer.setData(
+                          "application/x-courcelink-file",
+                          JSON.stringify({ path: tabPath, sourceGroup: 2 })
+                        );
+                        e.dataTransfer.setData("text/plain", tabPath);
+                        e.dataTransfer.effectAllowed = "copyMove";
+                      }}
+                      onDragOver={(e) => {
+                        if (!isCourceLinkFileDrag(e)) return;
+                        e.preventDefault();
+                      }}
+                      onDrop={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setDragOverZone(null);
+                        const payload = extractDraggedFile(e);
+                        if (!payload) return;
+                        if (payload.sourceGroup === 2) {
+                          reorderTab(2, payload.path, tabPath);
+                        } else {
+                          openFileInGroup(payload.path, 2);
+                        }
+                      }}
                       onClick={(e) => {
                         e.stopPropagation();
                         selectSplitFile(tabPath);
@@ -1093,9 +1241,25 @@ export function CodeEditorPane() {
                     theme={editorSettings.theme}
                     language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
                     value={secondSplitFile.content}
-                    onMount={(_ed, monaco) => {
+                    onMount={(ed, monaco) => {
                       registerMonacoTheme(monaco, editorSettings.theme);
                       monaco.editor.setTheme(editorSettings.theme);
+                      ed.onDidFocusEditorText(() => {
+                        if (useIdeStore.getState().activeEditorGroup !== 2) {
+                          setActiveEditorGroup(2);
+                        }
+                      });
+                      ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+                        void saveFile(secondSplitFile.path);
+                      });
+                      ed.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter, () => {
+                        setActiveEditorGroup(2);
+                        void runActiveFile();
+                      });
+                      ed.addCommand(monaco.KeyCode.F5, () => {
+                        setActiveEditorGroup(2);
+                        void debugActiveFile();
+                      });
                     }}
                     onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
                     options={{
