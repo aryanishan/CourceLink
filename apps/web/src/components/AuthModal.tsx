@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { X } from "lucide-react";
 import { CourceLinkLogo } from "@/components/CourceLinkLogo";
 import { useIdeStore } from "@/store/useIdeStore";
@@ -17,6 +17,12 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
   const [email, setEmail] = useState("");
   const [name, setName] = useState("");
   const [password, setPassword] = useState("");
+
+  useEffect(() => {
+    if (open) {
+      setMode(initialMode);
+    }
+  }, [open, initialMode]);
 
   if (!open) return null;
 
