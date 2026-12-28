@@ -543,6 +543,15 @@ export function FileExplorer() {
       return (
         <div
           key={renameKey}
+          draggable
+          onDragStart={(e) => {
+            e.dataTransfer.setData(
+              "application/x-courcelink-file",
+              JSON.stringify({ path: f.path, source: "explorer" })
+            );
+            e.dataTransfer.setData("text/plain", f.path);
+            e.dataTransfer.effectAllowed = "copyMove";
+          }}
           onClick={() => {
             const parentDir = node.path.includes("/")
               ? node.path.split("/").slice(0, -1).join("/")
