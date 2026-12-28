@@ -223,6 +223,10 @@ interface IdeState {
   columnSelection: boolean;
   ctrlClickMultiCursor: boolean;
   editorSplitRight: boolean;
+  activeEditorGroup: 1 | 2;
+  splitTabs: string[];
+  splitActiveFilePath: string | null;
+  splitRatio: number;
   searchReplaceOpen: boolean;
   activeIdeModal: IdeModalType;
   settingsOpen: boolean;
@@ -320,6 +324,10 @@ interface IdeState {
   setColumnSelection: (enabled: boolean) => void;
   setCtrlClickMultiCursor: (enabled: boolean) => void;
   setEditorSplitRight: (split: boolean) => void;
+  setActiveEditorGroup: (group: 1 | 2) => void;
+  setSplitRatio: (ratio: number) => void;
+  selectSplitFile: (path: string) => void;
+  closeSplitTab: (path: string) => void;
   setSearchReplaceOpen: (open: boolean) => void;
   setActiveIdeModal: (modal: IdeModalType) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -361,7 +369,7 @@ interface IdeState {
     folderName?: string
   ) => Promise<void>;
   importFilesToProject: (name: string, entries: { path: string; content: string }[]) => Promise<void>;
-  selectFile: (path: string) => void;
+  selectFile: (path: string, group?: 1 | 2) => void;
   closeTab: (path: string) => void;
   createFile: (path: string) => Promise<void>;
   createFolder: (folderPath: string) => Promise<void>;
@@ -570,6 +578,10 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   columnSelection: false,
   ctrlClickMultiCursor: false,
   editorSplitRight: false,
+  activeEditorGroup: 1,
+  splitTabs: [],
+  splitActiveFilePath: null,
+  splitRatio: 50,
   searchReplaceOpen: false,
   activeIdeModal: null,
   settingsOpen: false,
@@ -872,7 +884,63 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setStatusBarVisible: (statusBarVisible) => set({ statusBarVisible }),
   setColumnSelection: (columnSelection) => set({ columnSelection }),
   setCtrlClickMultiCursor: (ctrlClickMultiCursor) => set({ ctrlClickMultiCursor }),
-  setEditorSplitRight: (editorSplitRight) => set({ editorSplitRight }),
+  setActiveEditorGroup: (activeEditorGroup) => set({ activeEditorGroup }),
+  setSplitRatio: (ratio) =>
+    set({ splitRatio: Math.min(82, Math.max(18, Math.round(ratio * 10) / 10)) }),
+  selectSplitFile: (path) => {
+    set((s) => ({
+      editorSplitRight: true,
+      activeEditorGroup: 2,
+      splitActiveFilePath: path,
+      splitTabs: s.splitTabs.includes(path) ? s.splitTabs : [...s.splitTabs, path],
+    }));
+  },
+  closeSplitTab: (path) => {
+    set((s) => {
+      const nextTabs = s.splitTabs.filter((t) => t !== path);
+      if (nextTabs.length === 0) {
+        return {
+          splitTabs: [],
+          splitActiveFilePath: null,
+          editorSplitRight: false,
+          activeEditorGroup: 1,
+        };
+      }
+      const nextActive =
+        s.splitActiveFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : s.splitActiveFilePath;
+      return {
+        splitTabs: nextTabs,
+        splitActiveFilePath: nextActive,
+      };
+    });
+  },
+  setEditorSplitRight: (editorSplitRight) => {
+    if (!editorSplitRight) {
+      set({ editorSplitRight: false, activeEditorGroup: 1 });
+      return;
+    }
+    const s = get();
+    const candidate =
+      (s.splitActiveFilePath && s.files.some((f) => f.path === s.splitActiveFilePath)
+        ? s.splitActiveFilePath
+        : null) ||
+      s.openTabs.find((t) => t !== s.activeFilePath) ||
+      s.files.find((f) => f.path !== s.activeFilePath)?.path ||
+      s.activeFilePath;
+    const validSplitTabs = s.splitTabs.filter((t) => s.files.some((f) => f.path === t));
+    const nextTabs =
+      validSplitTabs.length > 0
+        ? validSplitTabs
+        : candidate
+        ? [candidate]
+        : [];
+    set({
+      editorSplitRight: true,
+      activeEditorGroup: 2,
+      splitTabs: nextTabs,
+      splitActiveFilePath: candidate,
+    });
+  },
   setSearchReplaceOpen: (searchReplaceOpen) => set({ searchReplaceOpen }),
   setActiveIdeModal: (activeIdeModal) => set({ activeIdeModal }),
   setSettingsOpen: (settingsOpen) => set({ settingsOpen }),
@@ -1501,11 +1569,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     await get().loadProject(res.project_id);
   },
 
-  selectFile: (path) => {
+  selectFile: (path, group) => {
+    const st = get();
+    const targetGroup = group ?? (st.editorSplitRight ? st.activeEditorGroup : 1);
+    if (targetGroup === 2 && st.editorSplitRight) {
+      st.selectSplitFile(path);
+      return;
+    }
     const det = detectLanguageClient(path);
     const isSql = det.language.language_id === "sql";
-    const fileObj = get().files.find((x) => x.path === path);
+    const fileObj = st.files.find((x) => x.path === path);
     set((s) => ({
+      activeEditorGroup: 1,
       activeFilePath: path,
       openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
       activeMode: isSql ? "sql" : "code",
