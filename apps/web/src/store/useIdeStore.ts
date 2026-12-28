@@ -227,6 +227,8 @@ interface IdeState {
   splitTabs: string[];
   splitActiveFilePath: string | null;
   splitRatio: number;
+  editorGroups: EditorGroup[];
+  activeGroupIndex: number;
   searchReplaceOpen: boolean;
   activeIdeModal: IdeModalType;
   settingsOpen: boolean;
@@ -330,6 +332,14 @@ interface IdeState {
   closeSplitTab: (path: string) => void;
   reorderTab: (group: 1 | 2, fromPath: string, toPath: string) => void;
   openFileInGroup: (path: string, group: 1 | 2) => void;
+  setActiveGroupIndex: (idx: number) => void;
+  splitGroupRight: (fromIndex?: number, filePath?: string) => void;
+  closeEditorGroup: (groupIdx: number) => void;
+  openFileInGroupIndex: (path: string, groupIdx: number) => void;
+  closeTabInGroup: (path: string, groupIdx: number) => void;
+  reorderTabInGroup: (groupIdx: number, fromPath: string, toPath: string) => void;
+  resizeAdjacentGroups: (leftIdx: number, leftFractionOfPair: number) => void;
+  equalizeEditorGroups: () => void;
   setSearchReplaceOpen: (open: boolean) => void;
   setActiveIdeModal: (modal: IdeModalType) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -425,6 +435,36 @@ let snapshotTimer: ReturnType<typeof setTimeout> | null = null;
 let liveReloadTimer: ReturnType<typeof setTimeout> | null = null;
 const warmedShellKeys = new Set<string>();
 const syncedWorkspaceKeys = new Set<string>();
+
+export interface EditorGroup {
+  id: string;
+  tabs: string[];
+  activeFilePath: string | null;
+  weight: number;
+}
+
+function makeInitialGroups(filePath: string | null): EditorGroup[] {
+  return [{ id: "group-1", tabs: filePath ? [filePath] : [], activeFilePath: filePath, weight: 1 }];
+}
+
+function syncGroupFields(groups: EditorGroup[], activeGroupIndex: number) {
+  const safeGroups = groups.length > 0 ? groups : makeInitialGroups(null);
+  const safeIdx = Math.max(0, Math.min(safeGroups.length - 1, activeGroupIndex));
+  const primary = safeGroups[0];
+  const secondary = safeGroups[1];
+  const totalWeight = safeGroups.reduce((acc, g) => acc + g.weight, 0) || 1;
+  return {
+    editorGroups: safeGroups,
+    activeGroupIndex: safeIdx,
+    editorSplitRight: safeGroups.length > 1,
+    activeEditorGroup: (safeIdx === 0 ? 1 : 2) as 1 | 2,
+    openTabs: primary.tabs,
+    activeFilePath: primary.activeFilePath,
+    splitTabs: secondary?.tabs || [],
+    splitActiveFilePath: safeGroups[safeIdx]?.activeFilePath ?? secondary?.activeFilePath ?? null,
+    splitRatio: Math.round((primary.weight / totalWeight) * 1000) / 10,
+  };
+}
 
 function resolveLiveServerDocument(files: WorkspaceFile[], targetPath: string | null): { doc: string; entryPath: string } | null {
   const lower = (targetPath || "").toLowerCase();
@@ -584,6 +624,8 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   splitTabs: [],
   splitActiveFilePath: null,
   splitRatio: 50,
+  editorGroups: makeInitialGroups(null),
+  activeGroupIndex: 0,
   searchReplaceOpen: false,
   activeIdeModal: null,
   settingsOpen: false,
@@ -886,29 +928,30 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setStatusBarVisible: (statusBarVisible) => set({ statusBarVisible }),
   setColumnSelection: (columnSelection) => set({ columnSelection }),
   setCtrlClickMultiCursor: (ctrlClickMultiCursor) => set({ ctrlClickMultiCursor }),
-  setActiveEditorGroup: (activeEditorGroup) => set({ activeEditorGroup }),
-  setSplitRatio: (ratio) =>
-    set({ splitRatio: Math.min(82, Math.max(18, Math.round(ratio * 10) / 10)) }),
-  selectSplitFile: (path) => {
-    set((s) => ({
-      editorSplitRight: true,
-      activeEditorGroup: 2,
-      splitActiveFilePath: path,
-      splitTabs: s.splitTabs.includes(path) ? s.splitTabs : [...s.splitTabs, path],
-    }));
-  },
-  openFileInGroup: (path, group) => {
-    if (group === 2) {
-      get().selectSplitFile(path);
+  setActiveGroupIndex: (idx) =>
+    set((s) => syncGroupFields(s.editorGroups, idx)),
+
+  openFileInGroupIndex: (path, groupIdx) => {
+    const st = get();
+    if (groupIdx >= st.editorGroups.length) {
+      st.splitGroupRight(st.editorGroups.length - 1, path);
       return;
     }
+    const targetIdx = Math.max(0, Math.min(st.editorGroups.length - 1, groupIdx));
+    const nextGroups = st.editorGroups.map((g, i) =>
+      i === targetIdx
+        ? {
+            ...g,
+            tabs: g.tabs.includes(path) ? g.tabs : [...g.tabs, path],
+            activeFilePath: path,
+          }
+        : g
+    );
     const det = detectLanguageClient(path);
     const isSql = det.language.language_id === "sql";
-    const fileObj = get().files.find((x) => x.path === path);
+    const fileObj = st.files.find((x) => x.path === path);
     set((s) => ({
-      activeEditorGroup: 1,
-      activeFilePath: path,
-      openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
+      ...syncGroupFields(nextGroups, targetIdx),
       activeMode: isSql ? "sql" : "code",
       sqlContent: isSql && fileObj ? fileObj.content : s.sqlContent,
     }));
@@ -916,63 +959,132 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       void get().initSqlLab();
     }
   },
-  reorderTab: (group, fromPath, toPath) => {
+
+  splitGroupRight: (fromIndex, filePath) => {
+    const s = get();
+    const srcIdx = Math.max(0, Math.min(s.editorGroups.length - 1, fromIndex ?? s.activeGroupIndex));
+    const srcGroup = s.editorGroups[srcIdx];
+    const usedPaths = new Set(s.editorGroups.map((g) => g.activeFilePath).filter(Boolean));
+    const candidate =
+      (filePath && s.files.some((f) => f.path === filePath) ? filePath : null) ||
+      s.files.find((f) => !usedPaths.has(f.path))?.path ||
+      srcGroup?.activeFilePath ||
+      s.files[0]?.path ||
+      null;
+
+    const newGroup: EditorGroup = {
+      id: `group-${safeUuid().slice(0, 6)}`,
+      tabs: candidate ? [candidate] : [],
+      activeFilePath: candidate,
+      weight: srcGroup ? srcGroup.weight : 1,
+    };
+
+    const nextGroups = s.editorGroups.map((g, i) =>
+      i === srcIdx ? { ...g, weight: Math.max(0.25, g.weight) } : g
+    );
+    nextGroups.splice(srcIdx + 1, 0, newGroup);
+    // Keep all groups proportional and comfortable on new split
+    const equalized = nextGroups.map((g) => ({ ...g, weight: 1 }));
+    set(syncGroupFields(equalized, srcIdx + 1));
+  },
+
+  closeEditorGroup: (groupIdx) => {
+    const s = get();
+    if (s.editorGroups.length <= 1) return;
+    const nextGroups = s.editorGroups.filter((_, i) => i !== groupIdx);
+    const nextActive = Math.min(s.activeGroupIndex >= groupIdx ? Math.max(0, s.activeGroupIndex - 1) : s.activeGroupIndex, nextGroups.length - 1);
+    set(syncGroupFields(nextGroups, nextActive));
+  },
+
+  closeTabInGroup: (path, groupIdx) => {
+    const s = get();
+    const targetIdx = Math.max(0, Math.min(s.editorGroups.length - 1, groupIdx));
+    const grp = s.editorGroups[targetIdx];
+    if (!grp) return;
+    const nextTabs = grp.tabs.filter((t) => t !== path);
+    if (nextTabs.length === 0 && s.editorGroups.length > 1) {
+      s.closeEditorGroup(targetIdx);
+      return;
+    }
+    const nextActiveFile =
+      grp.activeFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : grp.activeFilePath;
+    const nextGroups = s.editorGroups.map((g, i) =>
+      i === targetIdx ? { ...g, tabs: nextTabs, activeFilePath: nextActiveFile } : g
+    );
+    const focusedFile = nextGroups[s.activeGroupIndex]?.activeFilePath ?? null;
+    const isSql = focusedFile ? detectLanguageClient(focusedFile).language.language_id === "sql" : false;
+    set({
+      ...syncGroupFields(nextGroups, s.activeGroupIndex),
+      activeMode: isSql ? "sql" : "code",
+    });
+  },
+
+  reorderTabInGroup: (groupIdx, fromPath, toPath) => {
     if (!fromPath || !toPath || fromPath === toPath) return;
     set((s) => {
-      const list = (group === 2 ? s.splitTabs : s.openTabs).slice();
+      const targetIdx = Math.max(0, Math.min(s.editorGroups.length - 1, groupIdx));
+      const grp = s.editorGroups[targetIdx];
+      if (!grp) return {};
+      const list = grp.tabs.slice();
       const fromIdx = list.indexOf(fromPath);
       const toIdx = list.indexOf(toPath);
       if (fromIdx === -1 || toIdx === -1) return {};
       const [moved] = list.splice(fromIdx, 1);
       list.splice(toIdx, 0, moved);
-      return group === 2 ? { splitTabs: list } : { openTabs: list };
+      const nextGroups = s.editorGroups.map((g, i) => (i === targetIdx ? { ...g, tabs: list } : g));
+      return syncGroupFields(nextGroups, s.activeGroupIndex);
     });
   },
-  closeSplitTab: (path) => {
+
+  resizeAdjacentGroups: (leftIdx, leftFractionOfPair) => {
     set((s) => {
-      const nextTabs = s.splitTabs.filter((t) => t !== path);
-      if (nextTabs.length === 0) {
-        return {
-          splitTabs: [],
-          splitActiveFilePath: null,
-          editorSplitRight: false,
-          activeEditorGroup: 1,
-        };
-      }
-      const nextActive =
-        s.splitActiveFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : s.splitActiveFilePath;
-      return {
-        splitTabs: nextTabs,
-        splitActiveFilePath: nextActive,
-      };
+      if (leftIdx < 0 || leftIdx + 1 >= s.editorGroups.length) return {};
+      const gLeft = s.editorGroups[leftIdx];
+      const gRight = s.editorGroups[leftIdx + 1];
+      const pairSum = gLeft.weight + gRight.weight;
+      const clampedFrac = Math.min(0.85, Math.max(0.15, leftFractionOfPair));
+      const nextLeftW = pairSum * clampedFrac;
+      const nextRightW = pairSum * (1 - clampedFrac);
+      const nextGroups = s.editorGroups.map((g, i) =>
+        i === leftIdx ? { ...g, weight: nextLeftW } : i === leftIdx + 1 ? { ...g, weight: nextRightW } : g
+      );
+      return syncGroupFields(nextGroups, s.activeGroupIndex);
     });
+  },
+
+  equalizeEditorGroups: () => {
+    set((s) => syncGroupFields(s.editorGroups.map((g) => ({ ...g, weight: 1 })), s.activeGroupIndex));
+  },
+
+  setActiveEditorGroup: (activeEditorGroup) =>
+    set((s) => syncGroupFields(s.editorGroups, activeEditorGroup === 2 && s.editorGroups.length > 1 ? 1 : 0)),
+  setSplitRatio: (ratio) => {
+    get().resizeAdjacentGroups(0, ratio / 100);
+  },
+  selectSplitFile: (path) => {
+    const s = get();
+    if (s.editorGroups.length <= 1) {
+      s.splitGroupRight(0, path);
+    } else {
+      const target = s.activeGroupIndex > 0 ? s.activeGroupIndex : 1;
+      s.openFileInGroupIndex(path, target);
+    }
+  },
+  openFileInGroup: (path, group) => {
+    get().openFileInGroupIndex(path, group === 2 ? Math.max(1, get().activeGroupIndex || 1) : 0);
+  },
+  reorderTab: (group, fromPath, toPath) => {
+    get().reorderTabInGroup(group === 2 ? 1 : 0, fromPath, toPath);
+  },
+  closeSplitTab: (path) => {
+    get().closeTabInGroup(path, 1);
   },
   setEditorSplitRight: (editorSplitRight) => {
     if (!editorSplitRight) {
-      set({ editorSplitRight: false, activeEditorGroup: 1 });
+      set((s) => syncGroupFields(s.editorGroups.slice(0, 1), 0));
       return;
     }
-    const s = get();
-    const candidate =
-      (s.splitActiveFilePath && s.files.some((f) => f.path === s.splitActiveFilePath)
-        ? s.splitActiveFilePath
-        : null) ||
-      s.openTabs.find((t) => t !== s.activeFilePath) ||
-      s.files.find((f) => f.path !== s.activeFilePath)?.path ||
-      s.activeFilePath;
-    const validSplitTabs = s.splitTabs.filter((t) => s.files.some((f) => f.path === t));
-    const nextTabs =
-      validSplitTabs.length > 0
-        ? validSplitTabs
-        : candidate
-        ? [candidate]
-        : [];
-    set({
-      editorSplitRight: true,
-      activeEditorGroup: 2,
-      splitTabs: nextTabs,
-      splitActiveFilePath: candidate,
-    });
+    get().splitGroupRight(get().activeGroupIndex);
   },
   setSearchReplaceOpen: (searchReplaceOpen) => set({ searchReplaceOpen }),
   setActiveIdeModal: (activeIdeModal) => set({ activeIdeModal }),
@@ -1031,7 +1143,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   setIdeNotice: (ideNotice) => set({ ideNotice }),
   setTerminalSplitOpen: (terminalSplitOpen) => set({ terminalSplitOpen }),
 
-  closeAllTabs: () => set({ openTabs: [], activeFilePath: null }),
+  closeAllTabs: () => set(syncGroupFields(makeInitialGroups(null), 0)),
   saveAllFiles: async () => {
     const dirtyFiles = get().files.filter((f) => f.dirty);
     for (const f of dirtyFiles) {
@@ -1445,8 +1557,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       localHandles: null,
       files,
       folders: [],
-      openTabs: firstPath ? [firstPath] : [],
-      activeFilePath: firstPath,
+      ...syncGroupFields(makeInitialGroups(firstPath), 0),
       saveStatus: "saved",
       syncConflicts: [],
     });
@@ -1464,8 +1575,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       localHandles: null,
       files,
       folders: [],
-      openTabs: firstPath ? [firstPath] : [],
-      activeFilePath: firstPath,
+      ...syncGroupFields(makeInitialGroups(firstPath), 0),
       saveStatus: "saved",
     }));
   },
@@ -1487,8 +1597,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       localHandles: handleState,
       files,
       folders,
-      openTabs: preferred ? [preferred] : [],
-      activeFilePath: preferred,
+      ...syncGroupFields(makeInitialGroups(preferred), 0),
       activeMode: isSql ? "sql" : "code",
       sqlContent: isSql && activeObj ? activeObj.content : s.sqlContent,
       saveStatus: "saved",
@@ -1604,38 +1713,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
   selectFile: (path, group) => {
     const st = get();
-    const targetGroup = group ?? (st.editorSplitRight ? st.activeEditorGroup : 1);
-    if (targetGroup === 2 && st.editorSplitRight) {
-      st.selectSplitFile(path);
-      return;
-    }
-    const det = detectLanguageClient(path);
-    const isSql = det.language.language_id === "sql";
-    const fileObj = st.files.find((x) => x.path === path);
-    set((s) => ({
-      activeEditorGroup: 1,
-      activeFilePath: path,
-      openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
-      activeMode: isSql ? "sql" : "code",
-      sqlContent: isSql && fileObj ? fileObj.content : s.sqlContent,
-    }));
-    if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
-      void get().initSqlLab();
-    }
+    const targetIdx = group !== undefined ? Math.max(0, group - 1) : st.activeGroupIndex;
+    st.openFileInGroupIndex(path, targetIdx);
   },
 
   closeTab: (path) => {
-    set((s) => {
-      const nextTabs = s.openTabs.filter((t) => t !== path);
-      const nextActive =
-        s.activeFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : s.activeFilePath;
-      const isSql = nextActive ? detectLanguageClient(nextActive).language.language_id === "sql" : false;
-      return {
-        openTabs: nextTabs,
-        activeFilePath: nextActive,
-        activeMode: isSql ? "sql" : "code",
-      };
-    });
+    get().closeTabInGroup(path, 0);
   },
 
   createFile: async (rawPath) => {
@@ -1681,17 +1764,22 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       parentFolders.push(parentSegments.slice(0, i).join("/"));
     }
 
-    set((s) => ({
-      files: [...s.files, newFile].sort((a, b) => a.path.localeCompare(b.path)),
-      folders: Array.from(new Set([...s.folders, ...parentFolders])).sort((a, b) =>
-        a.localeCompare(b)
-      ),
-      openTabs: [...s.openTabs, clean],
-      activeFilePath: clean,
-      activeMode: isSql ? "sql" : "code",
-      sqlContent: isSql ? initialContent : s.sqlContent,
-      saveStatus: "saved",
-    }));
+    set((s) => {
+      const idx = Math.max(0, Math.min(s.editorGroups.length - 1, s.activeGroupIndex));
+      const nextGroups = s.editorGroups.map((g, i) =>
+        i === idx ? { ...g, tabs: [...g.tabs, clean], activeFilePath: clean } : g
+      );
+      return {
+        files: [...s.files, newFile].sort((a, b) => a.path.localeCompare(b.path)),
+        folders: Array.from(new Set([...s.folders, ...parentFolders])).sort((a, b) =>
+          a.localeCompare(b)
+        ),
+        ...syncGroupFields(nextGroups, idx),
+        activeMode: isSql ? "sql" : "code",
+        sqlContent: isSql ? initialContent : s.sqlContent,
+        saveStatus: "saved",
+      };
+    });
     if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
       void get().initSqlLab();
     }
@@ -1756,16 +1844,18 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     set((s) => {
       const nextFiles = s.files.filter((f) => !f.path.startsWith(prefix) && f.path !== clean);
       const nextFolders = s.folders.filter((dir) => dir !== clean && !dir.startsWith(prefix));
-      const nextTabs = s.openTabs.filter((t) => !t.startsWith(prefix) && t !== clean);
-      const nextActive =
-        s.activeFilePath && (s.activeFilePath.startsWith(prefix) || s.activeFilePath === clean)
-          ? nextTabs[nextTabs.length - 1] ?? null
-          : s.activeFilePath;
+      const nextGroups = s.editorGroups.map((g) => {
+        const tabs = g.tabs.filter((t) => !t.startsWith(prefix) && t !== clean);
+        const active =
+          g.activeFilePath && (g.activeFilePath.startsWith(prefix) || g.activeFilePath === clean)
+            ? tabs[tabs.length - 1] ?? null
+            : g.activeFilePath;
+        return { ...g, tabs, activeFilePath: active };
+      });
       return {
         files: nextFiles,
         folders: nextFolders,
-        openTabs: nextTabs,
-        activeFilePath: nextActive,
+        ...syncGroupFields(nextGroups, s.activeGroupIndex),
       };
     });
   },
@@ -1777,21 +1867,33 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     const det = detectLanguageClient(cleanNew, get().files.map((f) => f.path));
     if (workspaceMode !== "local" && activeProject) {
       const res = await api.renameFile(activeProject.id, oldPath, cleanNew);
-      set((s) => ({
-        files: s.files
-          .map((f) => (f.path === oldPath ? { ...f, path: res.file.path, detected_language: res.file.detected_language } : f))
-          .sort((a, b) => a.path.localeCompare(b.path)),
-        openTabs: s.openTabs.map((t) => (t === oldPath ? cleanNew : t)),
-        activeFilePath: s.activeFilePath === oldPath ? cleanNew : s.activeFilePath,
-      }));
+      set((s) => {
+        const nextGroups = s.editorGroups.map((g) => ({
+          ...g,
+          tabs: g.tabs.map((t) => (t === oldPath ? cleanNew : t)),
+          activeFilePath: g.activeFilePath === oldPath ? cleanNew : g.activeFilePath,
+        }));
+        return {
+          files: s.files
+            .map((f) => (f.path === oldPath ? { ...f, path: res.file.path, detected_language: res.file.detected_language } : f))
+            .sort((a, b) => a.path.localeCompare(b.path)),
+          ...syncGroupFields(nextGroups, s.activeGroupIndex),
+        };
+      });
     } else {
-      set((s) => ({
-        files: s.files
-          .map((f) => (f.path === oldPath ? { ...f, path: cleanNew, detected_language: det.language.language_id } : f))
-          .sort((a, b) => a.path.localeCompare(b.path)),
-        openTabs: s.openTabs.map((t) => (t === oldPath ? cleanNew : t)),
-        activeFilePath: s.activeFilePath === oldPath ? cleanNew : s.activeFilePath,
-      }));
+      set((s) => {
+        const nextGroups = s.editorGroups.map((g) => ({
+          ...g,
+          tabs: g.tabs.map((t) => (t === oldPath ? cleanNew : t)),
+          activeFilePath: g.activeFilePath === oldPath ? cleanNew : g.activeFilePath,
+        }));
+        return {
+          files: s.files
+            .map((f) => (f.path === oldPath ? { ...f, path: cleanNew, detected_language: det.language.language_id } : f))
+            .sort((a, b) => a.path.localeCompare(b.path)),
+          ...syncGroupFields(nextGroups, s.activeGroupIndex),
+        };
+      });
     }
   },
 
@@ -1802,10 +1904,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
     set((s) => {
       const nextFiles = s.files.filter((f) => f.path !== path);
-      const nextTabs = s.openTabs.filter((t) => t !== path);
-      const nextActive =
-        s.activeFilePath === path ? nextTabs[nextTabs.length - 1] ?? null : s.activeFilePath;
-      return { files: nextFiles, openTabs: nextTabs, activeFilePath: nextActive };
+      const nextGroups = s.editorGroups.map((g) => {
+        const tabs = g.tabs.filter((t) => t !== path);
+        const active = g.activeFilePath === path ? tabs[tabs.length - 1] ?? null : g.activeFilePath;
+        return { ...g, tabs, activeFilePath: active };
+      });
+      return { files: nextFiles, ...syncGroupFields(nextGroups, s.activeGroupIndex) };
     });
   },
 
@@ -1855,9 +1959,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
     }
     const stNow = get();
     const focusedPath =
-      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
-        ? stNow.splitActiveFilePath
-        : stNow.activeFilePath;
+      stNow.editorGroups[stNow.activeGroupIndex]?.activeFilePath ?? stNow.activeFilePath;
     const path = targetPath || focusedPath;
     if (!path) return;
     const file = get().files.find((f) => f.path === path);
@@ -2011,9 +2113,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   debugActiveFile: async () => {
     const stNow = get();
     const activeFilePath =
-      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
-        ? stNow.splitActiveFilePath
-        : stNow.activeFilePath;
+      stNow.editorGroups[stNow.activeGroupIndex]?.activeFilePath ?? stNow.activeFilePath;
     const { files, activeProject, workspaceMode, stdin, breakpoints, breakpointsDisabled } = stNow;
     if (!activeFilePath) return;
     const currentFile = files.find((f) => f.path === activeFilePath);
@@ -2256,9 +2356,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   startLiveServer: (targetPath) => {
     const st = get();
     const focusedPath =
-      st.editorSplitRight && st.activeEditorGroup === 2 && st.splitActiveFilePath
-        ? st.splitActiveFilePath
-        : st.activeFilePath;
+      st.editorGroups[st.activeGroupIndex]?.activeFilePath ?? st.activeFilePath;
     const target = targetPath || focusedPath;
     const resolved = resolveLiveServerDocument(st.files, target);
     if (!resolved) {
@@ -2318,9 +2416,7 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   runActiveFile: async (modeOverride) => {
     const stNow = get();
     const activeFilePath =
-      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
-        ? stNow.splitActiveFilePath
-        : stNow.activeFilePath;
+      stNow.editorGroups[stNow.activeGroupIndex]?.activeFilePath ?? stNow.activeFilePath;
     const { files, activeProject, workspaceMode, stdin, runMode } = stNow;
     if (!activeFilePath) return;
 
