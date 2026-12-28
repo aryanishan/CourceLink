@@ -328,6 +328,8 @@ interface IdeState {
   setSplitRatio: (ratio: number) => void;
   selectSplitFile: (path: string) => void;
   closeSplitTab: (path: string) => void;
+  reorderTab: (group: 1 | 2, fromPath: string, toPath: string) => void;
+  openFileInGroup: (path: string, group: 1 | 2) => void;
   setSearchReplaceOpen: (open: boolean) => void;
   setActiveIdeModal: (modal: IdeModalType) => void;
   setSettingsOpen: (open: boolean) => void;
@@ -894,6 +896,37 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       splitActiveFilePath: path,
       splitTabs: s.splitTabs.includes(path) ? s.splitTabs : [...s.splitTabs, path],
     }));
+  },
+  openFileInGroup: (path, group) => {
+    if (group === 2) {
+      get().selectSplitFile(path);
+      return;
+    }
+    const det = detectLanguageClient(path);
+    const isSql = det.language.language_id === "sql";
+    const fileObj = get().files.find((x) => x.path === path);
+    set((s) => ({
+      activeEditorGroup: 1,
+      activeFilePath: path,
+      openTabs: s.openTabs.includes(path) ? s.openTabs : [...s.openTabs, path],
+      activeMode: isSql ? "sql" : "code",
+      sqlContent: isSql && fileObj ? fileObj.content : s.sqlContent,
+    }));
+    if (isSql && !get().sqlEngineReady && !get().sqlEngineLoading) {
+      void get().initSqlLab();
+    }
+  },
+  reorderTab: (group, fromPath, toPath) => {
+    if (!fromPath || !toPath || fromPath === toPath) return;
+    set((s) => {
+      const list = (group === 2 ? s.splitTabs : s.openTabs).slice();
+      const fromIdx = list.indexOf(fromPath);
+      const toIdx = list.indexOf(toPath);
+      if (fromIdx === -1 || toIdx === -1) return {};
+      const [moved] = list.splice(fromIdx, 1);
+      list.splice(toIdx, 0, moved);
+      return group === 2 ? { splitTabs: list } : { openTabs: list };
+    });
   },
   closeSplitTab: (path) => {
     set((s) => {
@@ -1820,7 +1853,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       clearTimeout(autosaveTimer);
       autosaveTimer = null;
     }
-    const path = targetPath || get().activeFilePath;
+    const stNow = get();
+    const focusedPath =
+      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
+        ? stNow.splitActiveFilePath
+        : stNow.activeFilePath;
+    const path = targetPath || focusedPath;
     if (!path) return;
     const file = get().files.find((f) => f.path === path);
     if (!file) return;
@@ -1971,7 +2009,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   removeAllBreakpoints: () => set({ breakpoints: {}, breakpointsDisabled: false }),
 
   debugActiveFile: async () => {
-    const { activeFilePath, files, activeProject, workspaceMode, stdin, breakpoints, breakpointsDisabled } = get();
+    const stNow = get();
+    const activeFilePath =
+      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
+        ? stNow.splitActiveFilePath
+        : stNow.activeFilePath;
+    const { files, activeProject, workspaceMode, stdin, breakpoints, breakpointsDisabled } = stNow;
     if (!activeFilePath) return;
     const currentFile = files.find((f) => f.path === activeFilePath);
     if (!currentFile) return;
@@ -2212,7 +2255,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
 
   startLiveServer: (targetPath) => {
     const st = get();
-    const target = targetPath || st.activeFilePath;
+    const focusedPath =
+      st.editorSplitRight && st.activeEditorGroup === 2 && st.splitActiveFilePath
+        ? st.splitActiveFilePath
+        : st.activeFilePath;
+    const target = targetPath || focusedPath;
     const resolved = resolveLiveServerDocument(st.files, target);
     if (!resolved) {
       set({
@@ -2269,7 +2316,12 @@ export const useIdeStore = create<IdeState>((set, get) => ({
   },
 
   runActiveFile: async (modeOverride) => {
-    const { activeFilePath, files, activeProject, workspaceMode, stdin, runMode } = get();
+    const stNow = get();
+    const activeFilePath =
+      stNow.editorSplitRight && stNow.activeEditorGroup === 2 && stNow.splitActiveFilePath
+        ? stNow.splitActiveFilePath
+        : stNow.activeFilePath;
+    const { files, activeProject, workspaceMode, stdin, runMode } = stNow;
     if (!activeFilePath) return;
 
     const currentFile = files.find((f) => f.path === activeFilePath);
