@@ -35,6 +35,9 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     localFolderName,
     files,
     activeFilePath,
+    editorSplitRight,
+    activeEditorGroup,
+    splitActiveFilePath,
     saveStatus,
     syncConflicts,
     runMode,
@@ -65,9 +68,14 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     return () => document.removeEventListener("mousedown", onDocDown);
   }, []);
 
-  const detected = activeFilePath
+  const effectiveFilePath =
+    editorSplitRight && activeEditorGroup === 2 && splitActiveFilePath
+      ? splitActiveFilePath
+      : activeFilePath;
+
+  const detected = effectiveFilePath
     ? detectLanguageClient(
-        activeFilePath,
+        effectiveFilePath,
         files.map((f) => f.path)
       )
     : null;
@@ -77,7 +85,7 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     workspaceMode === "local" && localFolderName
       ? localFolderName
       : activeProject?.name || "Workspace";
-  const runExtLabel = getRunExtensionLabel(activeFilePath);
+  const runExtLabel = getRunExtensionLabel(effectiveFilePath);
   const isBusy = isRunningCode || isRunningSql || isDebugging || debugPaused;
 
   const initials = (user?.name || "YN")
@@ -88,7 +96,7 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
     .toUpperCase();
 
   const handlePrimaryPlay = () => {
-    if (!activeFilePath && !isSqlContext) return;
+    if (!effectiveFilePath && !isSqlContext) return;
     if (runMode === "debug") {
       void debugActiveFile();
     } else if (runMode === "run_code") {
