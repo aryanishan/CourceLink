@@ -11,7 +11,14 @@ export function StatusBar() {
   const statusBarVisible = useIdeStore((s) => s.statusBarVisible);
   const activeMode = useIdeStore((s) => s.activeMode);
   const files = useIdeStore((s) => s.files);
-  const activeFilePath = useIdeStore((s) => s.activeFilePath);
+  const leftFilePath = useIdeStore((s) => s.activeFilePath);
+  const editorSplitRight = useIdeStore((s) => s.editorSplitRight);
+  const activeEditorGroup = useIdeStore((s) => s.activeEditorGroup);
+  const splitActiveFilePath = useIdeStore((s) => s.splitActiveFilePath);
+  const activeFilePath =
+    editorSplitRight && activeEditorGroup === 2 && splitActiveFilePath
+      ? splitActiveFilePath
+      : leftFilePath;
   const workspaceMode = useIdeStore((s) => s.workspaceMode);
   const localFolderName = useIdeStore((s) => s.localFolderName);
   const projectName = useIdeStore((s) => s.activeProject?.name);
