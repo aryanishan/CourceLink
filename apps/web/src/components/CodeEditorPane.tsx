@@ -89,6 +89,14 @@ export function CodeEditorPane() {
     ctrlClickMultiCursor,
     editorSplitRight,
     setEditorSplitRight,
+    activeEditorGroup,
+    setActiveEditorGroup,
+    splitTabs,
+    splitActiveFilePath,
+    splitRatio,
+    setSplitRatio,
+    selectSplitFile,
+    closeSplitTab,
     setActivityView,
     setCommandPaletteOpen,
     editorSettings,
@@ -99,6 +107,8 @@ export function CodeEditorPane() {
   const [queryName, setQueryName] = useState("");
   const [addingTabFile, setAddingTabFile] = useState(false);
   const [newTabFilename, setNewTabFilename] = useState("");
+  const [isDraggingSplit, setIsDraggingSplit] = useState(false);
+  const splitContainerRef = useRef<HTMLDivElement | null>(null);
   const [contextMenu, setContextMenu] = useState<{
     x: number;
     y: number;
@@ -449,12 +459,45 @@ export function CodeEditorPane() {
     setAddingTabFile(false);
   };
 
-  const secondSplitFile = editorSplitRight
-    ? files.find((f) => f.path !== activeFilePath) || activeFile
-    : null;
+  const resolvedSplitPath =
+    (splitActiveFilePath && files.some((f) => f.path === splitActiveFilePath) ? splitActiveFilePath : null) ||
+    splitTabs.find((p) => files.some((f) => f.path === p)) ||
+    files.find((f) => f.path !== activeFilePath)?.path ||
+    activeFile?.path ||
+    null;
+
+  const secondSplitFile =
+    editorSplitRight && resolvedSplitPath
+      ? files.find((f) => f.path === resolvedSplitPath) || activeFile
+      : null;
+
+  const handleStartSplitResize = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const container = splitContainerRef.current;
+    if (!container) return;
+    setIsDraggingSplit(true);
+
+    const onMove = (ev: MouseEvent) => {
+      const rect = container.getBoundingClientRect();
+      if (rect.width <= 0) return;
+      const pct = ((ev.clientX - rect.left) / rect.width) * 100;
+      setSplitRatio(pct);
+    };
+
+    const onUp = () => {
+      setIsDraggingSplit(false);
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+  };
 
   return (
-    <div className="flex-1 flex flex-col min-w-0 min-h-0 bg-[#0a0c10]">
+    <div ref={splitContainerRef} className="flex-1 flex flex-row min-w-0 min-h-0 bg-[#0a0c10] relative">
+      {isDraggingSplit && <div className="fixed inset-0 z-40 cursor-col-resize" />}
       <style>{`
         .courcelink-bp-dot {
           background: #FF7A8A;
@@ -486,6 +529,14 @@ export function CodeEditorPane() {
         }
       `}</style>
 
+      {/* Left / Primary Editor Group */}
+      <div
+        onMouseDown={() => {
+          if (editorSplitRight && activeEditorGroup !== 1) setActiveEditorGroup(1);
+        }}
+        style={editorSplitRight ? { width: `${splitRatio}%` } : undefined}
+        className={`${editorSplitRight ? "shrink-0" : "flex-1"} flex flex-col min-w-0 min-h-0`}
+      >
       {/* Unified 40px Tab Bar */}
       <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
         <div className="flex items-center h-full overflow-x-auto">
@@ -496,14 +547,23 @@ export function CodeEditorPane() {
             return (
               <div
                 key={tabPath}
-                onClick={() => selectFile(tabPath)}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  selectFile(tabPath, 1);
+                }}
                 className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
                   active
                     ? "bg-[#0a0c10] text-[#f0f2f5]"
                     : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
                 }`}
               >
-                {active && <span className="absolute top-0 left-0 right-0 h-[2px] bg-[#F2B441]" />}
+                {active && (
+                  <span
+                    className={`absolute top-0 left-0 right-0 h-[2px] ${
+                      !editorSplitRight || activeEditorGroup === 1 ? "bg-[#F2B441]" : "bg-[#F2B441]/40"
+                    }`}
+                  />
+                )}
                 <FileTypeIcon filename={tabName} />
                 <span>{tabName}</span>
                 <button
@@ -658,7 +718,7 @@ export function CodeEditorPane() {
         )}
 
         {/* VS Code Tab Bar Right Editor Actions */}
-        {(activeFile || isSqlFile) && (
+        {(activeFile || isSqlFile) && !editorSplitRight && (
           <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
             <button
               type="button"
@@ -796,7 +856,7 @@ export function CodeEditorPane() {
         </div>
       )}
 
-      {/* Monaco Editor (with optional Split Right group) */}
+      {/* Monaco Editor (Left / Primary Group) */}
       <div className={`flex-1 min-h-0 flex relative overflow-hidden ${editorSettings.fontItalic ? "italic" : ""}`}>
         <div className="flex-1 min-w-0 min-h-0 relative">
           {!activeFile && !isSqlFile ? (
@@ -874,37 +934,202 @@ export function CodeEditorPane() {
             </div>
           )}
         </div>
+      </div>
+      </div>
 
-        {editorSplitRight && secondSplitFile && (
-          <div className="w-[45%] border-l border-[#232834] flex flex-col min-w-0 min-h-0 bg-[#0a0c10]">
-            <div className="h-[32px] px-3 bg-[#11141a] border-b border-[#232834] flex items-center justify-between text-[12px] font-mono text-[#8b949e] shrink-0">
-              <span>Split: {secondSplitFile.path}</span>
-            </div>
-            <div className="flex-1 min-h-0 relative">
-              <div className="absolute inset-0">
-                <Editor
-                  path={`split-${secondSplitFile.path}`}
-                  height="100%"
-                  theme={editorSettings.theme}
-                  language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
-                  value={secondSplitFile.content}
-                  onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
-                  options={{
-                    fontSize: editorSettings.fontSize,
-                    lineHeight: editorSettings.lineHeight,
-                    fontFamily: editorSettings.fontFamily,
-                    fontWeight: editorSettings.fontWeight,
-                    fontLigatures: editorSettings.fontLigatures,
-                    minimap: { enabled: false },
-                    scrollBeyondLastLine: false,
-                    automaticLayout: true,
-                  }}
-                />
+      {/* Draggable Vertical Splitter + Right Editor Group (VS Code Split Screen) */}
+      {editorSplitRight && (
+        <>
+          <div
+            role="separator"
+            aria-orientation="vertical"
+            aria-label="Resize split editor panes"
+            onMouseDown={handleStartSplitResize}
+            onDoubleClick={() => setSplitRatio(50)}
+            title="Drag to resize split panes (double-click to reset 50/50)"
+            className={`w-[5px] shrink-0 cursor-col-resize relative group flex items-center justify-center border-l border-[#232834] transition-colors ${
+              isDraggingSplit ? "bg-[#F2B441]/50" : "bg-[#0a0c10] hover:bg-[#F2B441]/40"
+            }`}
+          >
+            <div className="w-[1px] h-10 bg-[#343b55] group-hover:bg-[#F2B441] transition-colors" />
+          </div>
+
+          <div
+            onMouseDown={() => {
+              if (activeEditorGroup !== 2) setActiveEditorGroup(2);
+            }}
+            style={{ width: `calc(${100 - splitRatio}% - 5px)` }}
+            className="shrink-0 flex flex-col min-w-0 min-h-0 bg-[#0a0c10]"
+          >
+            {/* Right Group 40px Tab Bar */}
+            <div className="h-[40px] bg-[#11141a] border-b border-[#232834] flex items-center justify-between select-none shrink-0">
+              <div className="flex items-center h-full overflow-x-auto min-w-0">
+                {(splitTabs.length > 0 ? splitTabs : secondSplitFile ? [secondSplitFile.path] : []).map((tabPath) => {
+                  const f = files.find((x) => x.path === tabPath);
+                  const active = tabPath === secondSplitFile?.path;
+                  const tabName = tabPath.split("/").pop() || tabPath;
+                  return (
+                    <div
+                      key={tabPath}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        selectSplitFile(tabPath);
+                      }}
+                      className={`group h-full px-3.5 flex items-center gap-2 border-r border-[#232834] text-[13px] font-mono cursor-pointer shrink-0 relative transition ${
+                        active
+                          ? "bg-[#0a0c10] text-[#f0f2f5]"
+                          : "bg-[#11141a] text-[#8b949e] hover:text-[#f0f2f5]"
+                      }`}
+                    >
+                      {active && (
+                        <span
+                          className={`absolute top-0 left-0 right-0 h-[2px] ${
+                            activeEditorGroup === 2 ? "bg-[#F2B441]" : "bg-[#F2B441]/40"
+                          }`}
+                        />
+                      )}
+                      <FileTypeIcon filename={tabName} />
+                      <span>{tabName}</span>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          closeSplitTab(tabPath);
+                        }}
+                        className="w-4 h-4 rounded flex items-center justify-center hover:bg-[#181c24] text-[#8b949e] hover:text-[#f0f2f5]"
+                        title="Close split tab"
+                      >
+                        {f?.dirty ? (
+                          <>
+                            <span className="w-1.5 h-1.5 rounded-full bg-[#F2B441] group-hover:hidden" />
+                            <X className="w-3 h-3 hidden group-hover:block" />
+                          </>
+                        ) : (
+                          <X className="w-3 h-3" />
+                        )}
+                      </button>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="px-2 flex items-center gap-0.5 border-l border-[#232834] shrink-0">
+                <button
+                  type="button"
+                  onClick={() => setSplitRatio(50)}
+                  title={`Equalize Split (${Math.round(splitRatio)}% / ${Math.round(100 - splitRatio)}%)`}
+                  className="px-1.5 py-0.5 rounded-[5px] hover:bg-[#181c24] font-mono text-[10.5px] text-[#8b949e] hover:text-[#F2B441]"
+                >
+                  {Math.round(splitRatio)}/{Math.round(100 - splitRatio)}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setWordWrap(!wordWrap)}
+                  title="Toggle Word Wrap (Alt+Z)"
+                  className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                    wordWrap ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+                  }`}
+                >
+                  <WrapText className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setMinimapEnabled(!minimapEnabled)}
+                  title="Toggle Minimap"
+                  className={`p-1.5 rounded-[5px] hover:bg-[#181c24] ${
+                    minimapEnabled ? "text-[#F2B441] bg-[#181c24]" : "text-[#8b949e] hover:text-[#f0f2f5]"
+                  }`}
+                >
+                  <MapIcon className="w-3.5 h-3.5" />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setEditorSplitRight(false)}
+                  title="Close Split Group"
+                  className="p-1.5 rounded-[5px] hover:bg-[#181c24] text-[#F2B441] hover:text-[#FF7A8A]"
+                >
+                  <Columns2 className="w-3.5 h-3.5" />
+                </button>
               </div>
             </div>
+
+            {/* Right Group 24px Breadcrumbs */}
+            {secondSplitFile && (
+              <div className="h-[24px] px-3 bg-[#0a0c10] border-b border-[#232834]/70 flex items-center gap-1 text-[11.5px] text-[#8b949e] overflow-x-auto select-none shrink-0">
+                {secondSplitFile.path.split("/").map((segment, idx, arr) => {
+                  const isLast = idx === arr.length - 1;
+                  return (
+                    <React.Fragment key={`${segment}-${idx}`}>
+                      {idx > 0 && <ChevronRight className="w-3 h-3 text-[#8b949e]/60 shrink-0" />}
+                      <span
+                        className={`flex items-center gap-1 px-1 shrink-0 ${
+                          isLast ? "text-[#f0f2f5] font-medium" : ""
+                        }`}
+                      >
+                        {isLast && <FileTypeIcon filename={segment} className="w-3.5 h-3.5" />}
+                        <span>{segment}</span>
+                      </span>
+                    </React.Fragment>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Right Group Editor Surface */}
+            <div className={`flex-1 min-h-0 relative ${editorSettings.fontItalic ? "italic" : ""}`}>
+              {!secondSplitFile ? (
+                <div className="h-full flex items-center justify-center text-[12px] text-[#8b949e]">
+                  Select a file from Explorer to open in this group.
+                </div>
+              ) : detectLanguageClient(secondSplitFile.path).language.language_id === "jupyter" ? (
+                <div className="absolute inset-0">
+                  <NotebookEditorPane file={secondSplitFile} />
+                </div>
+              ) : (
+                <div className="absolute inset-0" onContextMenu={openEditorContextMenu}>
+                  <Editor
+                    path={`split-${secondSplitFile.path}`}
+                    height="100%"
+                    theme={editorSettings.theme}
+                    language={detectLanguageClient(secondSplitFile.path).language.editor_mode || "plaintext"}
+                    value={secondSplitFile.content}
+                    onMount={(_ed, monaco) => {
+                      registerMonacoTheme(monaco, editorSettings.theme);
+                      monaco.editor.setTheme(editorSettings.theme);
+                    }}
+                    onChange={(val) => updateFileContent(secondSplitFile.path, val ?? "")}
+                    options={{
+                      contextmenu: false,
+                      fontSize: editorSettings.fontSize,
+                      lineHeight: editorSettings.lineHeight,
+                      fontFamily: editorSettings.fontFamily,
+                      fontWeight: editorSettings.fontWeight,
+                      fontLigatures: editorSettings.fontLigatures,
+                      minimap: { enabled: false },
+                      glyphMargin: true,
+                      scrollBeyondLastLine: false,
+                      automaticLayout: true,
+                      tabSize: editorSettings.tabSize,
+                      insertSpaces: editorSettings.insertSpaces,
+                      lineNumbers: editorSettings.lineNumbers,
+                      cursorStyle: editorSettings.cursorStyle,
+                      cursorBlinking: editorSettings.cursorBlinking,
+                      renderWhitespace: editorSettings.renderWhitespace,
+                      bracketPairColorization: { enabled: editorSettings.bracketPairColorization },
+                      autoClosingBrackets: editorSettings.autoClosingBrackets,
+                      smoothScrolling: editorSettings.smoothScrolling,
+                      wordWrap: wordWrap ? "on" : "off",
+                      renderLineHighlight: "line",
+                      padding: { top: 12 },
+                      overviewRulerBorder: false,
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
-        )}
-      </div>
+        </>
+      )}
 
       {/* VS Code / CourceLink Rich Editor Right-Click Context Menu */}
       {contextMenu && (
