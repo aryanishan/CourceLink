@@ -14,6 +14,7 @@ import {
 } from "@/lib/browserRuntimes";
 import type {
   DuckDBBrowserEngine,
+  MySQLBrowserEngine,
   PGliteBrowserEngine,
 } from "@/lib/browserSqlEngines";
 import {
@@ -150,7 +151,7 @@ function persistInstalledThemes(ids: string[]) {
 
 export type ActiveMode = "code" | "sql";
 export type ActiveScreen = "home" | "editor" | "sql" | "practice" | "profile";
-export type SQLEngineChoice = "pglite" | "sqlite" | "duckdb";
+export type SQLEngineChoice = "pglite" | "mysql" | "sqlite" | "duckdb";
 export type ActivityView = "explorer" | "search" | "scm" | "sql" | "debug" | "settings" | "testing";
 export type RunMode = "debug" | "run_code" | "run_extension";
 export type IdeModalType =
@@ -428,6 +429,7 @@ interface IdeState {
 }
 
 let pgliteSingleton: PGliteBrowserEngine | null = null;
+let mysqlSingleton: MySQLBrowserEngine | null = null;
 let duckdbSingleton: DuckDBBrowserEngine | null = null;
 let activeEventSource: EventSource | null = null;
 let autosaveTimer: ReturnType<typeof setTimeout> | null = null;
@@ -2691,6 +2693,14 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         await pgliteSingleton.reset(seedSql);
         const schema = await pgliteSingleton.getSchema();
         set({ sqlSchema: schema, sqlEngineReady: true, sqlEngineLoading: false });
+      } else if (sqlEngine === "mysql") {
+        if (!mysqlSingleton) {
+          const { MySQLBrowserEngine } = await import("@/lib/browserSqlEngines");
+          mysqlSingleton = new MySQLBrowserEngine();
+        }
+        await mysqlSingleton.reset(seedSql);
+        const schema = await mysqlSingleton.getSchema();
+        set({ sqlSchema: schema, sqlEngineReady: true, sqlEngineLoading: false });
       } else if (sqlEngine === "duckdb") {
         if (!duckdbSingleton) {
           const { DuckDBBrowserEngine } = await import("@/lib/browserSqlEngines");
@@ -2749,6 +2759,9 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       if (sqlEngine === "pglite" && pgliteSingleton) {
         await pgliteSingleton.reset(ds?.seed_sql);
         set({ sqlSchema: await pgliteSingleton.getSchema(), sqlEngineLoading: false });
+      } else if (sqlEngine === "mysql" && mysqlSingleton) {
+        await mysqlSingleton.reset(ds?.seed_sql);
+        set({ sqlSchema: await mysqlSingleton.getSchema(), sqlEngineLoading: false });
       } else if (sqlEngine === "duckdb" && duckdbSingleton) {
         await duckdbSingleton.reset(ds?.seed_sql);
         set({ sqlSchema: await duckdbSingleton.getSchema(), sqlEngineLoading: false });
@@ -2783,6 +2796,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
         if (isFreshDdlScript) await pgliteSingleton!.reset("");
         result = await pgliteSingleton!.execute(sqlText);
         schema = await pgliteSingleton!.getSchema();
+      } else if (sqlEngine === "mysql") {
+        if (!mysqlSingleton) await get().initSqlLab();
+        if (isFreshDdlScript) await mysqlSingleton!.reset("");
+        result = await mysqlSingleton!.execute(sqlText);
+        schema = await mysqlSingleton!.getSchema();
       } else if (sqlEngine === "duckdb") {
         if (!duckdbSingleton) await get().initSqlLab();
         if (isFreshDdlScript) await duckdbSingleton!.reset("");
@@ -2850,6 +2868,11 @@ export const useIdeStore = create<IdeState>((set, get) => ({
       if (!pgliteSingleton) await get().initSqlLab();
       await pgliteSingleton!.importCSV(tableName, csvText);
       set({ sqlSchema: await pgliteSingleton!.getSchema() });
+      await get().previewSqlTable(tableName);
+    } else if (sqlEngine === "mysql") {
+      if (!mysqlSingleton) await get().initSqlLab();
+      await mysqlSingleton!.importCSV(tableName, csvText);
+      set({ sqlSchema: await mysqlSingleton!.getSchema() });
       await get().previewSqlTable(tableName);
     } else if (sqlEngine === "duckdb") {
       if (!duckdbSingleton) await get().initSqlLab();
