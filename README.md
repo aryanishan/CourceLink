@@ -52,7 +52,7 @@ A browser-based Universal IDE and interactive SQL & Database Practice Platform (
 
 ### 5. First-Class SQL Lab & Semantic Practice Grader
 - **Multi-Engine SQL**:
-  - **PostgreSQL (`PGlite` WASM)** & **DuckDB (`@duckdb/duckdb-wasm`)** running directly in-browser with CSV upload & one-click reset.
+  - **PostgreSQL (`PGlite` WASM)**, **MySQL (`MySQLBrowserEngine` WASM with `SHOW TABLES`, `DESCRIBE`, `AUTO_INCREMENT`, `IFNULL`, `GROUP_CONCAT`, etc.)**, & **DuckDB (`@duckdb/duckdb-wasm`)** running directly in-browser with CSV upload & one-click reset.
   - **SQLite (Isolated Server Session)** with sandbox policy checks (blocking `ATTACH`, `PRAGMA`, `LOAD_EXTENSION`, file functions), query timeouts, and row caps.
 - **Schema Explorer, ASCII Output & Semantic Grader**:
   - Live database table/column explorer, sortable/paginated results grid, ASCII formatted table view in Output, query history, saved queries, and curated tracks (`employees_hr`, `ecommerce_orders`) graded semantically against disposable database clones.
