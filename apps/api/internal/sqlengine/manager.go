@@ -33,6 +33,16 @@ var Engines = []models.SQLEngineInfo{
 		RecommendedRole: "Primary relational SQL practice engine in-browser",
 	},
 	{
+		EngineID:        "mysql",
+		DisplayName:     "MySQL (Browser WASM Engine)",
+		Version:         "8.0 Compat (WASM)",
+		Dialect:         "mysql",
+		ExecutionMode:   "browser_wasm",
+		Capabilities:    []string{"ddl", "dml", "cte", "window_functions", "auto_increment", "show_describe", "reset"},
+		LifecycleStatus: "active",
+		RecommendedRole: "MySQL 8.0 compatible browser practice engine",
+	},
+	{
 		EngineID:        "sqlite",
 		DisplayName:     "SQLite (Isolated Session & Grader)",
 		Version:         "3.48",
