@@ -223,7 +223,7 @@ export function CommandPaletteModal() {
       {
         id: "cmd:sql",
         title: "> Open SQL Lab",
-        subtitle: "PostgreSQL (PGlite), SQLite, DuckDB",
+        subtitle: "PostgreSQL, MySQL, SQLite, DuckDB",
         icon: <Database className="w-3.5 h-3.5 text-[#4FD1B8]" />,
         action: () => setActiveScreen("sql"),
       },
