@@ -2,11 +2,12 @@ import type { SQLQueryResult, SQLResultSet, SQLTableColumn, SQLTableSchema } fro
 import { safeUuid } from "@/lib/workspaceProvider";
 
 // Browser-local SQL engines:
-// 1. PGlite (PostgreSQL 17 WASM) - Primary PostgreSQL practice engine in browser (Section 6.1 & 22)
-// 2. DuckDB-Wasm - Analytical SQL & CSV exploration in browser
+// 1. PGlite (PostgreSQL 17 WASM) - Primary PostgreSQL practice engine in browser
+// 2. MySQL (Browser WASM Engine) - MySQL 8.0 dialect + commands (SHOW TABLES, DESCRIBE, AUTO_INCREMENT, etc.)
+// 3. DuckDB-Wasm - Analytical SQL & CSV exploration in browser
 
 export interface BrowserSQLEngine {
-  engineId: "pglite" | "duckdb";
+  engineId: "pglite" | "mysql" | "duckdb";
   init(seedSql?: string): Promise<void>;
   reset(seedSql?: string): Promise<void>;
   execute(sql: string): Promise<SQLQueryResult>;
@@ -173,10 +174,55 @@ function parseCsvRows(csvText: string): { headers: string[]; rows: string[][] } 
   return { headers, rows };
 }
 
+function translateMySqlDialect(rawStmt: string): string {
+  const trimmed = rawStmt.trim().replace(/^--.*$/gm, "").replace(/^#.*$/gm, "").trim();
+  if (/^SHOW\s+TABLES\b/i.test(trimmed)) {
+    return `SELECT table_name AS "Tables_in_courcelink" FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE' ORDER BY table_name`;
+  }
+  if (/^SHOW\s+DATABASES\b/i.test(trimmed)) {
+    return `SELECT 'courcelink' AS "Database"`;
+  }
+  if (/^USE\s+[`"\w-]+$/i.test(trimmed)) {
+    return `SELECT 'Database changed' AS "Status"`;
+  }
+  const descMatch = /^(?:DESCRIBE|DESC|SHOW\s+COLUMNS\s+FROM)\s+[`"]?([A-Za-z0-9_]+)[`"]?$/i.exec(trimmed);
+  if (descMatch) {
+    const tbl = descMatch[1].replace(/'/g, "''");
+    return `SELECT column_name AS "Field", data_type AS "Type", is_nullable AS "Null", '' AS "Key", column_default AS "Default", '' AS "Extra" FROM information_schema.columns WHERE table_schema = 'public' AND LOWER(table_name) = LOWER('${tbl}') ORDER BY ordinal_position`;
+  }
+
+  let s = normalizeMySqlCompat(rawStmt)
+    .replace(/\b(?:BIGINT|MEDIUMINT|SMALLINT|INT)\s*\(\s*\d+\s*\)/gi, "INT")
+    .replace(/\bMEDIUMINT\b/gi, "INTEGER")
+    .replace(/\b(?:LONGTEXT|MEDIUMTEXT|TINYTEXT)\b/gi, "TEXT")
+    .replace(/\bDOUBLE(?:\s+PRECISION)?\b/gi, "DOUBLE PRECISION")
+    .replace(/\bBLOB\b/gi, "BYTEA")
+    .replace(/\bENUM\s*\([^)]*\)/gi, "TEXT")
+    .replace(/\bUNSIGNED\b/gi, "")
+    .replace(/\bZEROFILL\b/gi, "")
+    .replace(/\bON\s+UPDATE\s+CURRENT_TIMESTAMP\b/gi, "")
+    .replace(/\b(?:ENGINE|DEFAULT\s+CHARSET|CHARSET|COLLATE|AUTO_INCREMENT)\s*=\s*[A-Za-z0-9_]+/gi, "")
+    .replace(/\bCOMMENT\s+'[^']*'/gi, "")
+    .replace(/\bIFNULL\s*\(/gi, "COALESCE(")
+    .replace(/\bCURDATE\s*\(\s*\)/gi, "CURRENT_DATE")
+    .replace(/\bGROUP_CONCAT\s*\(\s*([^)]+?)\s+SEPARATOR\s+('[^']*')\s*\)/gi, "STRING_AGG(($1)::text, $2)")
+    .replace(/\bGROUP_CONCAT\s*\(\s*([^)]+?)\s*\)/gi, "STRING_AGG(($1)::text, ',')")
+    .replace(/\bYEAR\s*\(\s*([^)]+)\s*\)/gi, "EXTRACT(YEAR FROM ($1))::int")
+    .replace(/\bMONTH\s*\(\s*([^)]+)\s*\)/gi, "EXTRACT(MONTH FROM ($1))::int")
+    .replace(/\bDAY\s*\(\s*([^)]+)\s*\)/gi, "EXTRACT(DAY FROM ($1))::int")
+    .replace(/\bLIMIT\s+(\d+)\s*,\s*(\d+)\b/gi, "LIMIT $2 OFFSET $1");
+
+  return s.trim();
+}
+
 export class PGliteBrowserEngine implements BrowserSQLEngine {
-  engineId = "pglite" as const;
+  engineId: "pglite" | "mysql" = "pglite";
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  private db: any = null;
+  protected db: any = null;
+
+  protected translateStatement(stmt: string): string {
+    return normalizeMySqlCompat(stmt);
+  }
 
   async init(seedSql?: string): Promise<void> {
     const { PGlite } = await import("@electric-sql/pglite");
@@ -229,7 +275,8 @@ export class PGliteBrowserEngine implements BrowserSQLEngine {
       let anyTruncated = false;
 
       for (let i = 0; i < stmts.length; i++) {
-        const stmt = normalizeMySqlCompat(stmts[i]);
+        const stmt = this.translateStatement(stmts[i]);
+        if (!stmt) continue;
         const res = await this.db.query(stmt);
         const affected = typeof res.affectedRows === "number" ? res.affectedRows : 0;
         totalAffected += affected;
@@ -260,7 +307,7 @@ export class PGliteBrowserEngine implements BrowserSQLEngine {
       const durationMs = Math.round(performance.now() - started);
       return {
         query_id: queryId,
-        session_id: "browser-pglite",
+        session_id: `browser-${this.engineId}`,
         status: "success",
         columns: lastCols,
         column_types: lastTypes,
@@ -364,6 +411,14 @@ export class PGliteBrowserEngine implements BrowserSQLEngine {
       const vals = headers.map((_, idx) => `'${(r[idx] ?? "").replace(/'/g, "''")}'`).join(", ");
       await this.db.exec(`INSERT INTO "${cleanTable}" VALUES (${vals});`);
     }
+  }
+}
+
+export class MySQLBrowserEngine extends PGliteBrowserEngine {
+  override engineId = "mysql" as const;
+
+  protected override translateStatement(stmt: string): string {
+    return translateMySqlDialect(stmt);
   }
 }
 
