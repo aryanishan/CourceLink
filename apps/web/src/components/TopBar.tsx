@@ -197,6 +197,7 @@ export function TopBar({ onOpenNewProject }: TopBarProps) {
               className="h-[30px] px-2 rounded-[6px] bg-[#181c24] border border-[#232834] text-[12px] text-[#f0f2f5] focus:outline-none focus:border-[#F2B441]"
             >
               <option value="pglite">PostgreSQL</option>
+              <option value="mysql">MySQL</option>
               <option value="sqlite">SQLite</option>
               <option value="duckdb">DuckDB</option>
             </select>
