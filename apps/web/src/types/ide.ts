@@ -202,10 +202,18 @@ export interface ProfileStats {
   topic_progress: { topic: string; solved: number; total: number }[];
   recent_activity: {
     id: string;
+    kind?: string;
     ext: string;
     title: string;
+    target_path?: string;
+    runtime_id?: string;
     outcome: string;
     ok: boolean;
+    duration_ms?: number;
+    exit_code?: number;
+    source_code?: string;
+    stdout?: string;
+    stderr?: string;
     created_at: string;
   }[];
 }
