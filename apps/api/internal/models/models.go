@@ -209,20 +209,21 @@ type TopicProgress struct {
 }
 
 type RecentActivityItem struct {
-	ID         string    `json:"id"`
-	Kind       string    `json:"kind,omitempty"`
-	Ext        string    `json:"ext"`
-	Title      string    `json:"title"`
-	TargetPath string    `json:"target_path,omitempty"`
-	RuntimeID  string    `json:"runtime_id,omitempty"`
-	Outcome    string    `json:"outcome"`
-	Ok         bool      `json:"ok"`
-	DurationMs int64     `json:"duration_ms,omitempty"`
-	ExitCode   *int      `json:"exit_code,omitempty"`
-	SourceCode string    `json:"source_code,omitempty"`
-	Stdout     string    `json:"stdout,omitempty"`
-	Stderr     string    `json:"stderr,omitempty"`
-	CreatedAt  time.Time `json:"created_at"`
+	ID          string    `json:"id"`
+	Kind        string    `json:"kind,omitempty"`
+	Ext         string    `json:"ext"`
+	Title       string    `json:"title"`
+	ProjectName string    `json:"project_name,omitempty"`
+	TargetPath  string    `json:"target_path,omitempty"`
+	RuntimeID   string    `json:"runtime_id,omitempty"`
+	Outcome     string    `json:"outcome"`
+	Ok          bool      `json:"ok"`
+	DurationMs  int64     `json:"duration_ms,omitempty"`
+	ExitCode    *int      `json:"exit_code,omitempty"`
+	SourceCode  string    `json:"source_code,omitempty"`
+	Stdout      string    `json:"stdout,omitempty"`
+	Stderr      string    `json:"stderr,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
 }
 
 type ProfileStats struct {
