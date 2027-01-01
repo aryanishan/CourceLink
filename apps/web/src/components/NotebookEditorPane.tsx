@@ -159,7 +159,7 @@ function buildSingleCellRunnerScript(priorCells: string[], targetCode: string): 
   const priorB64 = priorCells.filter((c) => c.trim().length > 0).map(toBase64Utf8);
   const targetB64 = toBase64Utf8(targetCode);
 
-  return `import base64, contextlib, io, json, traceback
+  return `import base64, contextlib, io, json, sys, traceback
 _ns = {"__name__": "__main__"}
 _priors = json.loads(${JSON.stringify(JSON.stringify(priorB64))})
 for _b in _priors:
@@ -174,14 +174,16 @@ try:
     exec(compile(_target, "<notebook-cell>", "exec"), _ns)
 except Exception:
     traceback.print_exc()
+    sys.exit(1)
 `;
 }
 
 function buildAllCellsRunnerScript(codeCells: { id: string; source: string }[]): string {
   const payload = codeCells.map((c) => ({ id: c.id, b64: toBase64Utf8(c.source) }));
 
-  return `import base64, json, traceback
+  return `import base64, json, sys, traceback
 _ns = {"__name__": "__main__"}
+_had_err = False
 _cells = json.loads(${JSON.stringify(JSON.stringify(payload))})
 for _c in _cells:
     _cid = _c["id"]
@@ -190,8 +192,11 @@ for _c in _cells:
     try:
         exec(compile(_src, f"<cell-{_cid}>", "exec"), _ns)
     except Exception:
+        _had_err = True
         traceback.print_exc()
     print(f"__CL_NB_CELL_END__:{_cid}", flush=True)
+if _had_err:
+    sys.exit(1)
 `;
 }
 
