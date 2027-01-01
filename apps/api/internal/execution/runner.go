@@ -123,6 +123,7 @@ func (m *Manager) Submit(req SubmitRequest) (models.ExecutionJob, error) {
 		ExecutionEngine: "server_worker",
 		Status:          "queued",
 		ResourceProfile: "standard-1vcpu-512mb",
+		SourceCode:      targetContent,
 		CreatedAt:       now,
 	}
 
