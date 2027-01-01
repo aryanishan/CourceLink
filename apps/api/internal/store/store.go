@@ -129,6 +129,7 @@ func (s *Store) migrate() error {
 			resource_profile TEXT NOT NULL DEFAULT 'standard',
 			stdout_preview TEXT NOT NULL DEFAULT '',
 			stderr_preview TEXT NOT NULL DEFAULT '',
+			source_code TEXT NOT NULL DEFAULT '',
 			created_at TIMESTAMP NOT NULL,
 			started_at TIMESTAMP,
 			finished_at TIMESTAMP
@@ -190,6 +191,8 @@ func (s *Store) migrate() error {
 			return err
 		}
 	}
+	// Backfill source_code column safely on pre-existing databases
+	_, _ = s.db.Exec(`ALTER TABLE execution_jobs ADD COLUMN source_code TEXT NOT NULL DEFAULT ''`)
 	return nil
 }
 
@@ -551,10 +554,10 @@ func (s *Store) UpdateUserName(userID, name string) (models.User, error) {
 
 func (s *Store) SaveExecutionJob(job models.ExecutionJob) error {
 	_, err := s.db.Exec(
-		s.q(`INSERT INTO execution_jobs (id, user_id, project_id, target_path, runtime_id, execution_engine, status, exit_code, duration_ms, resource_profile, stdout_preview, stderr_preview, created_at, started_at, finished_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
+		s.q(`INSERT INTO execution_jobs (id, user_id, project_id, target_path, runtime_id, execution_engine, status, exit_code, duration_ms, resource_profile, stdout_preview, stderr_preview, source_code, created_at, started_at, finished_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
 		job.ID, job.UserID, job.ProjectID, job.TargetPath, job.RuntimeID, job.ExecutionEngine, job.Status,
-		job.ExitCode, job.DurationMs, job.ResourceProfile, truncate(job.Stdout, 4096), truncate(job.Stderr, 4096),
+		job.ExitCode, job.DurationMs, job.ResourceProfile, truncate(job.Stdout, 4096), truncate(job.Stderr, 4096), truncate(job.SourceCode, 32768),
 		job.CreatedAt.UTC(), job.StartedAt, job.FinishedAt,
 	)
 	return err
@@ -573,7 +576,7 @@ func (s *Store) ListExecutionJobs(userID, projectID string, limit int) ([]models
 		limit = 20
 	}
 	rows, err := s.db.Query(
-		s.q(`SELECT id, user_id, project_id, target_path, runtime_id, execution_engine, status, exit_code, duration_ms, resource_profile, stdout_preview, stderr_preview, created_at, started_at, finished_at
+		s.q(`SELECT id, user_id, project_id, target_path, runtime_id, execution_engine, status, exit_code, duration_ms, resource_profile, stdout_preview, stderr_preview, source_code, created_at, started_at, finished_at
 		FROM execution_jobs WHERE user_id = ? AND project_id = ? ORDER BY created_at DESC LIMIT ?`),
 		userID, projectID, limit,
 	)
@@ -585,7 +588,7 @@ func (s *Store) ListExecutionJobs(userID, projectID string, limit int) ([]models
 	var jobs []models.ExecutionJob
 	for rows.Next() {
 		var j models.ExecutionJob
-		if err := rows.Scan(&j.ID, &j.UserID, &j.ProjectID, &j.TargetPath, &j.RuntimeID, &j.ExecutionEngine, &j.Status, &j.ExitCode, &j.DurationMs, &j.ResourceProfile, &j.Stdout, &j.Stderr, &j.CreatedAt, &j.StartedAt, &j.FinishedAt); err != nil {
+		if err := rows.Scan(&j.ID, &j.UserID, &j.ProjectID, &j.TargetPath, &j.RuntimeID, &j.ExecutionEngine, &j.Status, &j.ExitCode, &j.DurationMs, &j.ResourceProfile, &j.Stdout, &j.Stderr, &j.SourceCode, &j.CreatedAt, &j.StartedAt, &j.FinishedAt); err != nil {
 			return nil, err
 		}
 		jobs = append(jobs, j)
@@ -838,16 +841,22 @@ func (s *Store) GetUserProfileStats(userID string) (models.ProfileStats, error) 
 	}
 
 	// Recent activity (execution jobs + challenge attempts)
+	type rawJobRow struct {
+		projID string
+		item   models.RecentActivityItem
+	}
+	var recentJobItems []rawJobRow
 	actRows, err := s.db.Query(
-		s.q(`SELECT id, target_path, status, duration_ms, created_at FROM execution_jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT 8`),
+		s.q(`SELECT id, project_id, target_path, runtime_id, status, exit_code, duration_ms, source_code, stdout_preview, stderr_preview, created_at FROM execution_jobs WHERE user_id = ? ORDER BY created_at DESC LIMIT 15`),
 		userID,
 	)
 	if err == nil {
 		for actRows.Next() {
-			var id, tp, stStr string
+			var id, projID, tp, rtID, stStr, srcCode, outPrev, errPrev string
+			var exitCode sql.NullInt64
 			var dur int64
 			var createdAt time.Time
-			if err := actRows.Scan(&id, &tp, &stStr, &dur, &createdAt); err == nil {
+			if err := actRows.Scan(&id, &projID, &tp, &rtID, &stStr, &exitCode, &dur, &srcCode, &outPrev, &errPrev, &createdAt); err == nil {
 				ext := strings.ToLower(filepath.Ext(tp))
 				if ext == "" {
 					ext = ".txt"
@@ -856,17 +865,41 @@ func (s *Store) GetUserProfileStats(userID string) (models.ProfileStats, error) 
 				if stStr != "completed" {
 					outcome = stStr
 				}
-				stats.RecentActivity = append(stats.RecentActivity, models.RecentActivityItem{
-					ID:        id,
-					Ext:       ext,
-					Title:     fmt.Sprintf("Ran %s", tp),
-					Outcome:   outcome,
-					Ok:        stStr == "completed",
-					CreatedAt: createdAt,
+				var ecPtr *int
+				if exitCode.Valid {
+					v := int(exitCode.Int64)
+					ecPtr = &v
+				}
+				recentJobItems = append(recentJobItems, rawJobRow{
+					projID: projID,
+					item: models.RecentActivityItem{
+						ID:         id,
+						Kind:       "code",
+						Ext:        ext,
+						Title:      fmt.Sprintf("Ran %s", tp),
+						TargetPath: tp,
+						RuntimeID:  rtID,
+						Outcome:    outcome,
+						Ok:         stStr == "completed",
+						DurationMs: dur,
+						ExitCode:   ecPtr,
+						SourceCode: srcCode,
+						Stdout:     outPrev,
+						Stderr:     errPrev,
+						CreatedAt:  createdAt,
+					},
 				})
 			}
 		}
 		actRows.Close()
+	}
+	for _, jr := range recentJobItems {
+		if jr.item.SourceCode == "" && jr.projID != "" && jr.projID != "local" {
+			if pf, fErr := s.GetProjectFile(jr.projID, jr.item.TargetPath); fErr == nil {
+				jr.item.SourceCode = pf.Content
+			}
+		}
+		stats.RecentActivity = append(stats.RecentActivity, jr.item)
 	}
 
 	attRows, err := s.db.Query(
