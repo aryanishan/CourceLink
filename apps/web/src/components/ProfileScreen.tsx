@@ -3,6 +3,7 @@
 import React, { useMemo, useRef, useState } from "react";
 import {
   Activity,
+  AlertTriangle,
   Award,
   Calendar,
   Check,
@@ -14,6 +15,7 @@ import {
   Eye,
   Flame,
   FolderGit2,
+  Lightbulb,
   Pencil,
   Play,
   Terminal,
@@ -23,6 +25,8 @@ import {
 import { AppSidebar } from "@/components/AppSidebar";
 import { FileTypeIcon } from "@/components/FileTypeIcon";
 import { ScrollProgressBar } from "@/components/ScrollProgressBar";
+import { editorBridge } from "@/lib/editorBridge";
+import { diagnoseExecutionError } from "@/lib/errorDiagnostics";
 import {
   buildSampleHeatmap,
   getExtColor,
@@ -45,6 +49,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     setActiveScreen,
     projects,
     loadProject,
+    localFolderName,
     files,
     selectFile,
     createFile,
@@ -60,6 +65,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   const [inspectedRun, setInspectedRun] = useState<
     (typeof effectiveStats.recent_activity)[number] | null
   >(null);
+  const [solutionTabOpen, setSolutionTabOpen] = useState(true);
   const [copiedRunCode, setCopiedRunCode] = useState(false);
   const profileScrollRef = useRef<HTMLElement>(null);
 
@@ -543,53 +549,80 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
                 </div>
               ) : (
                 <div className="divide-y divide-[#232834]">
-                  {filteredActivity.map((act) => (
-                    <button
-                      key={act.id}
-                      type="button"
-                      onClick={() => {
-                        setCopiedRunCode(false);
-                        setInspectedRun(act);
-                      }}
-                      title="Click to inspect executed code & output"
-                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left text-[13px] hover:bg-[#181c24]/60 px-2 rounded-[6px] transition group cursor-pointer"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        <FileTypeIcon filename={`file${act.ext}`} />
-                        <span className="font-mono text-[12.5px] text-[#f0f2f5] group-hover:text-[#F2B441] truncate transition-colors">
-                          {act.title}
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-3 shrink-0">
-                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-[#0a0c10] border border-[#232834] text-[11px] font-mono text-[#8b949e] group-hover:text-[#F2B441] group-hover:border-[#F2B441]/50 transition">
-                          <Eye className="w-3 h-3" />
-                          View Code
-                        </span>
-                        <span
-                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono ${
-                            act.ok
-                              ? "bg-[#72D690]/10 text-[#72D690]"
-                              : "bg-[#FF7A8A]/10 text-[#FF7A8A]"
-                          }`}
-                        >
-                          {act.ok ? (
-                            <CheckCircle2 className="w-3 h-3" />
-                          ) : (
-                            <XCircle className="w-3 h-3" />
-                          )}
-                          {act.outcome}
-                        </span>
-                        <span className="text-[11.5px] font-mono text-[#8b949e] w-14 text-right">
-                          {act.created_at.includes("T")
-                            ? new Date(act.created_at).toLocaleDateString("en-GB", {
-                                day: "2-digit",
-                                month: "short",
-                              })
-                            : act.created_at}
-                        </span>
-                      </div>
-                    </button>
-                  ))}
+                  {filteredActivity.map((act) => {
+                    const rowTarget = act.target_path || act.title.replace(/^Ran\s+/, "");
+                    const rowProject =
+                      act.project_name && act.project_name !== "Local Workspace"
+                        ? act.project_name
+                        : localFolderName || act.project_name || "Workspace";
+                    const rowFullPath = act.target_path
+                      ? `${rowProject}/${rowTarget}`
+                      : act.title;
+                    const rowDiag = diagnoseExecutionError(
+                      act.stderr || "",
+                      act.stdout || "",
+                      rowTarget,
+                      act.source_code || ""
+                    );
+                    const rowOk = act.ok && !rowDiag.hasError;
+
+                    return (
+                      <button
+                        key={act.id}
+                        type="button"
+                        onClick={() => {
+                          setCopiedRunCode(false);
+                          setSolutionTabOpen(true);
+                          setInspectedRun(act);
+                        }}
+                        title="Click to inspect full path, executed code, error solution & terminal output"
+                        className="w-full py-2.5 flex items-center justify-between gap-3 text-left text-[13px] hover:bg-[#181c24]/60 px-2 rounded-[6px] transition group cursor-pointer"
+                      >
+                        <div className="flex items-center gap-3 min-w-0">
+                          <FileTypeIcon filename={`file${act.ext}`} />
+                          <div className="min-w-0">
+                            <div className="font-mono text-[12.5px] text-[#f0f2f5] group-hover:text-[#F2B441] truncate transition-colors">
+                              {rowFullPath}
+                            </div>
+                            {rowDiag.hasError && (
+                              <div className="text-[11px] font-mono text-[#FF7A8A] truncate mt-0.5">
+                                {rowDiag.errorLine ? `Line ${rowDiag.errorLine}: ` : ""}
+                                {rowDiag.errorType}
+                              </div>
+                            )}
+                          </div>
+                        </div>
+                        <div className="flex items-center gap-3 shrink-0">
+                          <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-[#0a0c10] border border-[#232834] text-[11px] font-mono text-[#8b949e] group-hover:text-[#F2B441] group-hover:border-[#F2B441]/50 transition">
+                            <Eye className="w-3 h-3" />
+                            View Code
+                          </span>
+                          <span
+                            className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono ${
+                              rowOk
+                                ? "bg-[#72D690]/10 text-[#72D690]"
+                                : "bg-[#FF7A8A]/10 text-[#FF7A8A]"
+                            }`}
+                          >
+                            {rowOk ? (
+                              <CheckCircle2 className="w-3 h-3" />
+                            ) : (
+                              <XCircle className="w-3 h-3" />
+                            )}
+                            {rowOk ? act.outcome : rowDiag.errorType || act.outcome}
+                          </span>
+                          <span className="text-[11.5px] font-mono text-[#8b949e] w-14 text-right">
+                            {act.created_at.includes("T")
+                              ? new Date(act.created_at).toLocaleDateString("en-GB", {
+                                  day: "2-digit",
+                                  month: "short",
+                                })
+                              : act.created_at}
+                          </span>
+                        </div>
+                      </button>
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -644,46 +677,77 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
       </main>
       </div>
 
-      {/* Execution History Code & Output Inspector Modal */}
+      {/* Execution History Inspector: 1) Code Block + Error Line -> 2) Solution Tab -> 3) Terminal Output */}
       {inspectedRun && (() => {
         const targetPath = inspectedRun.target_path || inspectedRun.title.replace(/^Ran\s+/, "");
-        const workspaceMatch = files.find((f) => f.path === targetPath);
+        const projFolder =
+          inspectedRun.project_name && inspectedRun.project_name !== "Local Workspace"
+            ? inspectedRun.project_name
+            : localFolderName || inspectedRun.project_name || "Workspace";
+        const fullPathWithFile = `${projFolder}/${targetPath}`;
+        const workspaceMatch = files.find(
+          (f) => f.path === targetPath || f.path.endsWith(`/${targetPath}`)
+        );
         const resolvedCode = inspectedRun.source_code || workspaceMatch?.content || "";
         const codeLines = resolvedCode ? resolvedCode.replace(/\r\n/g, "\n").split("\n") : [];
+        const diag = diagnoseExecutionError(
+          inspectedRun.stderr || "",
+          inspectedRun.stdout || "",
+          targetPath,
+          resolvedCode
+        );
+        const effectiveOk = inspectedRun.ok && !diag.hasError;
+        const durationSec =
+          typeof inspectedRun.duration_ms === "number"
+            ? (inspectedRun.duration_ms / 1000).toFixed(2)
+            : "0.00";
+        const terminalRunCmd =
+          inspectedRun.ext === ".cpp"
+            ? `g++ -std=c++20 -O0 "${targetPath}" -o app_out.exe; .\\app_out.exe`
+            : inspectedRun.ext === ".c"
+            ? `gcc -std=c17 -O0 "${targetPath}" -o app_out.exe; .\\app_out.exe`
+            : inspectedRun.ext === ".py"
+            ? `python -I "${targetPath}"`
+            : inspectedRun.ext === ".java"
+            ? `javac "${targetPath}"; java ${targetPath.split("/").pop()?.replace(/\.java$/i, "")}`
+            : `run "${targetPath}"`;
 
         return (
           <div
             onClick={() => setInspectedRun(null)}
-            className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+            className="fixed inset-0 z-50 bg-black/75 flex items-center justify-center p-4"
           >
             <div
               onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-[12px] bg-[#11141a] border border-[#232834] shadow-2xl overflow-hidden"
+              className="w-full max-w-4xl max-h-[90vh] flex flex-col rounded-[12px] bg-[#11141a] border border-[#232834] shadow-2xl overflow-hidden"
             >
-              {/* Modal Header */}
+              {/* Modal Header with Full Path + Filename */}
               <div className="px-5 py-3.5 bg-[#181c24] border-b border-[#232834] flex items-center justify-between gap-3 shrink-0">
                 <div className="flex items-center gap-3 min-w-0">
                   <FileTypeIcon filename={`file${inspectedRun.ext}`} className="w-5 h-5" />
                   <div className="min-w-0">
                     <div className="text-[14px] font-mono font-semibold text-[#f0f2f5] truncate">
-                      {targetPath}
+                      {fullPathWithFile}
                     </div>
                     <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#8b949e] mt-0.5">
                       <span
                         className={`inline-flex items-center gap-1 font-mono ${
-                          inspectedRun.ok ? "text-[#72D690]" : "text-[#FF7A8A]"
+                          effectiveOk ? "text-[#72D690]" : "text-[#FF7A8A]"
                         }`}
                       >
-                        {inspectedRun.ok ? (
+                        {effectiveOk ? (
                           <CheckCircle2 className="w-3 h-3" />
                         ) : (
                           <XCircle className="w-3 h-3" />
                         )}
-                        {inspectedRun.outcome}
+                        {effectiveOk ? inspectedRun.outcome : diag.errorType || inspectedRun.outcome}
                       </span>
-                      {inspectedRun.runtime_id && (
-                        <span>• {inspectedRun.runtime_id}</span>
+                      {diag.hasError && diag.errorLine && (
+                        <span className="px-1.5 py-0.5 rounded bg-[#FF7A8A]/15 text-[#FF7A8A] font-mono text-[10.5px]">
+                          Error on Line {diag.errorLine}
+                        </span>
                       )}
+                      {inspectedRun.runtime_id && <span>• {inspectedRun.runtime_id}</span>}
                       {inspectedRun.exit_code !== undefined && (
                         <span>• exit={inspectedRun.exit_code}</span>
                       )}
@@ -735,11 +799,14 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
                         }
                         setInspectedRun(null);
                         setActiveScreen("editor");
+                        if (diag.errorLine) {
+                          setTimeout(() => editorBridge.revealLine(diag.errorLine!, diag.errorColumn || 1), 120);
+                        }
                       }}
                       className="px-3 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold inline-flex items-center gap-1.5"
                     >
                       <ExternalLink className="w-3.5 h-3.5" />
-                      Open in Editor
+                      {diag.errorLine ? `Fix Line ${diag.errorLine} in Editor` : "Open in Editor"}
                     </button>
                   )}
 
@@ -754,68 +821,167 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
                 </div>
               </div>
 
-              {/* Modal Body: Code + Output */}
+              {/* Modal Body: 1) Code Block -> 2) Solution Tab -> 3) Terminal Output Block */}
               <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 bg-[#0a0c10]">
+                {/* BLOCK 1: Executed Code (with Error Line highlighted) */}
                 <div className="space-y-1.5">
                   <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#8b949e]">
                     <span className="inline-flex items-center gap-1.5">
                       <Code2 className="w-3.5 h-3.5 text-[#F2B441]" />
-                      Executed Code
-                      {!inspectedRun.source_code && workspaceMatch && (
-                        <span className="normal-case font-normal text-[#8b949e]">
-                          (loaded from workspace file)
+                      1. Code — <span className="normal-case font-mono text-[#f0f2f5]">{fullPathWithFile}</span>
+                    </span>
+                    <div className="flex items-center gap-2">
+                      {diag.hasError && diag.errorLine && (
+                        <span className="normal-case font-mono text-[11px] text-[#FF7A8A]">
+                          Error at Line {diag.errorLine}
                         </span>
                       )}
-                    </span>
-                    {codeLines.length > 0 && (
-                      <span className="font-mono text-[11px]">{codeLines.length} lines</span>
-                    )}
+                      {codeLines.length > 0 && (
+                        <span className="font-mono text-[11px]">{codeLines.length} lines</span>
+                      )}
+                    </div>
                   </div>
 
                   {resolvedCode ? (
-                    <div className="rounded-[8px] border border-[#232834] bg-[#11141a] overflow-x-auto max-h-[340px] overflow-y-auto">
+                    <div className="rounded-[8px] border border-[#232834] bg-[#11141a] overflow-x-auto max-h-[260px] overflow-y-auto">
                       <table className="w-full border-collapse font-mono text-[12.5px] leading-[20px]">
                         <tbody>
-                          {codeLines.map((ln, idx) => (
-                            <tr key={idx} className="hover:bg-[#181c24]/70">
-                              <td className="select-none text-right pr-3 pl-3 py-0.5 text-[#8b949e]/60 w-10 border-r border-[#232834] align-top">
-                                {idx + 1}
-                              </td>
-                              <td className="pl-3 pr-4 py-0.5 text-[#fdfaf2] whitespace-pre">
-                                {ln || " "}
-                              </td>
-                            </tr>
-                          ))}
+                          {codeLines.map((ln, idx) => {
+                            const lineNum = idx + 1;
+                            const isErrLine = diag.hasError && diag.errorLine === lineNum;
+                            return (
+                              <tr
+                                key={idx}
+                                className={
+                                  isErrLine
+                                    ? "bg-[#FF7A8A]/15 border-l-2 border-[#FF7A8A]"
+                                    : "hover:bg-[#181c24]/70"
+                                }
+                              >
+                                <td
+                                  className={`select-none text-right pr-3 pl-3 py-0.5 w-10 border-r border-[#232834] align-top ${
+                                    isErrLine ? "text-[#FF7A8A] font-bold" : "text-[#8b949e]/60"
+                                  }`}
+                                >
+                                  {lineNum}
+                                </td>
+                                <td className="pl-3 pr-4 py-0.5 text-[#fdfaf2] whitespace-pre flex items-center justify-between gap-4">
+                                  <span>{ln || " "}</span>
+                                  {isErrLine && (
+                                    <span className="px-1.5 py-0.5 rounded bg-[#FF7A8A]/20 text-[#FF7A8A] text-[10.5px] shrink-0">
+                                      ← {diag.errorType}
+                                    </span>
+                                  )}
+                                </td>
+                              </tr>
+                            );
+                          })}
                         </tbody>
                       </table>
                     </div>
                   ) : (
-                    <div className="p-4 rounded-[8px] border border-[#232834] bg-[#11141a] text-[12.5px] text-[#8b949e]">
-                      Source code snapshot was not captured for this earlier run. Any new run saves the full executed code automatically.
+                    <div className="p-3.5 rounded-[8px] border border-[#232834] bg-[#11141a] text-[12.5px] text-[#8b949e] flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Source code snapshot was not stored for this older run.
+                        {diag.hasError && diag.errorLine
+                          ? ` Error occurred on Line ${diag.errorLine} of ${fullPathWithFile}.`
+                          : " New runs save full executed source code automatically."}
+                      </span>
                     </div>
                   )}
                 </div>
 
-                {(inspectedRun.stdout || inspectedRun.stderr) && (
-                  <div className="space-y-2">
-                    <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#8b949e] inline-flex items-center gap-1.5">
-                      <Terminal className="w-3.5 h-3.5 text-[#72D690]" />
-                      Execution Output
+                {/* BLOCK 2: Solution Tab (when an error occurred) */}
+                {diag.hasError && (
+                  <div className="rounded-[8px] border border-[#F2B441]/40 bg-[#11141a] overflow-hidden">
+                    <div className="px-3.5 py-2 bg-[#181c24] border-b border-[#232834] flex items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setSolutionTabOpen((v) => !v)}
+                        className="inline-flex items-center gap-2 text-[12px] font-semibold text-[#F2B441]"
+                      >
+                        <Lightbulb className="w-3.5 h-3.5" />
+                        <span>2. Solution Tab — {diag.errorType}</span>
+                        {diag.errorLine && (
+                          <span className="px-1.5 py-0.5 rounded bg-[#FF7A8A]/15 text-[#FF7A8A] font-mono text-[10.5px]">
+                            Line {diag.errorLine}
+                            {diag.errorColumn ? `:${diag.errorColumn}` : ""}
+                          </span>
+                        )}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setSolutionTabOpen((v) => !v)}
+                        className="text-[11px] font-mono text-[#8b949e] hover:text-[#f0f2f5]"
+                      >
+                        {solutionTabOpen ? "Hide Solution" : "Show Solution"}
+                      </button>
+                    </div>
+
+                    {solutionTabOpen && (
+                      <div className="p-4 space-y-2.5 text-[12.5px]">
+                        <div className="flex items-start gap-2 text-[#FF7A8A] font-mono text-[12px]">
+                          <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
+                          <span>{diag.message}</span>
+                        </div>
+                        <p className="text-[#e9ebf4] leading-relaxed">{diag.explanation}</p>
+                        <ul className="space-y-1 text-[#9BA3C0] list-disc pl-5">
+                          {diag.solutionSteps.map((step, i) => (
+                            <li key={i}>{step}</li>
+                          ))}
+                        </ul>
+                        {diag.fixSnippet && (
+                          <div className="pt-1">
+                            <div className="text-[11px] font-mono uppercase tracking-wider text-[#72D690] mb-1">
+                              Suggested Fix
+                            </div>
+                            <pre className="p-2.5 rounded-[6px] bg-[#0a0c10] border border-[#72D690]/30 font-mono text-[12px] text-[#72D690] overflow-x-auto">
+                              {diag.fixSnippet}
+                            </pre>
+                          </div>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* BLOCK 3: Terminal Output Block */}
+                <div className="space-y-1.5">
+                  <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#8b949e] inline-flex items-center gap-1.5">
+                    <Terminal className="w-3.5 h-3.5 text-[#72D690]" />
+                    {diag.hasError ? "3. Terminal Output" : "2. Terminal Output"}
+                  </div>
+
+                  <div className="rounded-[8px] border border-[#232834] bg-[#080a0e] p-3.5 font-mono text-[12.5px] leading-[19px] max-h-[240px] overflow-y-auto space-y-1.5">
+                    <div className="text-[#a3a8b3]">
+                      <span className="text-[#4EC9B0] mr-1.5">●</span>
+                      <span>PS CourceLink\{projFolder}&gt; </span>
+                      <span className="text-[#f0f2f5]">{terminalRunCmd}</span>
                     </div>
 
                     {inspectedRun.stdout && (
-                      <pre className="p-3.5 rounded-[8px] border border-[#232834] bg-[#11141a] font-mono text-[12.5px] leading-[19px] text-[#e9ebf4] whitespace-pre-wrap break-words max-h-[200px] overflow-y-auto">
+                      <pre className="m-0 text-[#d4d4d4] whitespace-pre-wrap break-words">
                         {inspectedRun.stdout}
                       </pre>
                     )}
 
                     {inspectedRun.stderr && (
-                      <pre className="p-3.5 rounded-[8px] border border-[#FF7A8A]/40 bg-[#11141a] font-mono text-[12.5px] leading-[19px] text-[#FF7A8A] whitespace-pre-wrap break-words max-h-[200px] overflow-y-auto">
+                      <pre className="m-0 text-[#FF7A8A] whitespace-pre-wrap break-words">
                         {inspectedRun.stderr}
                       </pre>
                     )}
+
+                    {!inspectedRun.stdout && !inspectedRun.stderr && (
+                      <div className="text-[#8b949e]">(no terminal output)</div>
+                    )}
+
+                    <div className={effectiveOk ? "text-[#72D690]" : "text-[#FF7A8A]"}>
+                      {effectiveOk
+                        ? `[Done] exited with code=${inspectedRun.exit_code ?? 0} in ${durationSec}s`
+                        : `[Failed] ${diag.errorLine ? `line ${diag.errorLine} • ` : ""}exited with code=${inspectedRun.exit_code ?? 1} in ${durationSec}s`}
+                    </div>
                   </div>
-                )}
+                </div>
               </div>
             </div>
           </div>
