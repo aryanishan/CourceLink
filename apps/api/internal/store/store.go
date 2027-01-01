@@ -893,11 +893,30 @@ func (s *Store) GetUserProfileStats(userID string) (models.ProfileStats, error) 
 		}
 		actRows.Close()
 	}
+	projNames := map[string]string{}
+	if projList, pErr := s.ListProjectsByOwner(userID); pErr == nil {
+		for _, p := range projList {
+			projNames[p.ID] = p.Name
+		}
+	}
+
 	for _, jr := range recentJobItems {
 		if jr.item.SourceCode == "" && jr.projID != "" && jr.projID != "local" {
 			if pf, fErr := s.GetProjectFile(jr.projID, jr.item.TargetPath); fErr == nil {
 				jr.item.SourceCode = pf.Content
 			}
+		}
+		if name, ok := projNames[jr.projID]; ok && name != "" {
+			jr.item.ProjectName = name
+		} else if jr.projID == "local" || jr.projID == "" {
+			jr.item.ProjectName = "Local Workspace"
+		} else {
+			jr.item.ProjectName = jr.projID
+		}
+		// Mark traceback/compiler errors in output accurately even if a wrapper exited cleanly
+		if jr.item.Ok && (strings.TrimSpace(jr.item.Stderr) != "" || strings.Contains(jr.item.Stdout, "Traceback (most recent call last)")) {
+			jr.item.Ok = false
+			jr.item.Outcome = "Error"
 		}
 		stats.RecentActivity = append(stats.RecentActivity, jr.item)
 	}
