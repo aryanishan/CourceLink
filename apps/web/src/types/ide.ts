@@ -205,6 +205,7 @@ export interface ProfileStats {
     kind?: string;
     ext: string;
     title: string;
+    project_name?: string;
     target_path?: string;
     runtime_id?: string;
     outcome: string;
