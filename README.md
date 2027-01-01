@@ -45,7 +45,7 @@ A browser-based Universal IDE and interactive SQL & Database Practice Platform (
 - **Home, Auth & Profile**:
   - Documentation-style landing **Home** (`HomeScreen`) with sidebar navigation, `ScrollProgressBar`, and embedded feature walkthrough (`HomeFeatureVideo`).
   - `Sign Up Free` / `Sign In` modal (`AuthModal`) synced to opening mode, plus **Instant Demo Workspace**.
-  - **Profile & Activity Dashboard** (`ProfileScreen` via `GET /v1/me/stats`) tracking total runs, solved SQL challenges, projects, day streak, yearly activity heatmap, language breakdown, and data export.
+  - **Profile & Activity Dashboard** (`ProfileScreen` via `GET /v1/me/stats`) tracking total runs, solved SQL challenges, projects, day streak, yearly activity heatmap, language breakdown, data export, and clickable **Recent Executions** inspection (view exact executed source code, `stdout`/`stderr` output, runtime, exit code, copy code, or reopen in Code Editor).
 - **Local Folder Mode & Conflict-Safe Sync**:
   - Direct local folder read/write via **File System Access API** (`showDirectoryPicker`) showing full nested directory trees, inline file/folder creation, rename, delete, and search.
   - ZIP import/export fallback and SHA-256 optimistic concurrency (`409 Conflict`) modal (`SyncConflictModal`) for Keep Cloud vs Keep Local resolution.
