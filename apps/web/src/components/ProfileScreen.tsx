@@ -5,15 +5,19 @@ import {
   Activity,
   Award,
   Calendar,
+  Check,
   CheckCircle2,
   Code2,
+  Copy,
   Download,
   ExternalLink,
+  Eye,
   Flame,
   FolderGit2,
   Pencil,
   Play,
   Terminal,
+  X,
   XCircle,
 } from "lucide-react";
 import { AppSidebar } from "@/components/AppSidebar";
@@ -41,6 +45,10 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
     setActiveScreen,
     projects,
     loadProject,
+    files,
+    selectFile,
+    createFile,
+    updateFileContent,
   } = useIdeStore();
 
   const [editing, setEditing] = useState(false);
@@ -49,6 +57,10 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
   const [useSamplePreview, setUseSamplePreview] = useState(false);
   const [activityFilter, setActivityFilter] = useState<"all" | "passed" | "failed">("all");
   const [hoveredDay, setHoveredDay] = useState<{ date: string; count: number } | null>(null);
+  const [inspectedRun, setInspectedRun] = useState<
+    (typeof effectiveStats.recent_activity)[number] | null
+  >(null);
+  const [copiedRunCode, setCopiedRunCode] = useState(false);
   const profileScrollRef = useRef<HTMLElement>(null);
 
   const isBrandNewUser =
@@ -532,17 +544,27 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
               ) : (
                 <div className="divide-y divide-[#232834]">
                   {filteredActivity.map((act) => (
-                    <div
+                    <button
                       key={act.id}
-                      className="py-2.5 flex items-center justify-between gap-3 text-[13px] hover:bg-[#181c24]/40 px-2 rounded-[6px] transition"
+                      type="button"
+                      onClick={() => {
+                        setCopiedRunCode(false);
+                        setInspectedRun(act);
+                      }}
+                      title="Click to inspect executed code & output"
+                      className="w-full py-2.5 flex items-center justify-between gap-3 text-left text-[13px] hover:bg-[#181c24]/60 px-2 rounded-[6px] transition group cursor-pointer"
                     >
                       <div className="flex items-center gap-3 min-w-0">
                         <FileTypeIcon filename={`file${act.ext}`} />
-                        <span className="font-mono text-[12.5px] text-[#f0f2f5] truncate">
+                        <span className="font-mono text-[12.5px] text-[#f0f2f5] group-hover:text-[#F2B441] truncate transition-colors">
                           {act.title}
                         </span>
                       </div>
-                      <div className="flex items-center gap-4 shrink-0">
+                      <div className="flex items-center gap-3 shrink-0">
+                        <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-[5px] bg-[#0a0c10] border border-[#232834] text-[11px] font-mono text-[#8b949e] group-hover:text-[#F2B441] group-hover:border-[#F2B441]/50 transition">
+                          <Eye className="w-3 h-3" />
+                          View Code
+                        </span>
                         <span
                           className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-mono ${
                             act.ok
@@ -566,7 +588,7 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
                             : act.created_at}
                         </span>
                       </div>
-                    </div>
+                    </button>
                   ))}
                 </div>
               )}
@@ -621,6 +643,184 @@ export function ProfileScreen({ onOpenAuthModal }: ProfileScreenProps) {
         </div>
       </main>
       </div>
+
+      {/* Execution History Code & Output Inspector Modal */}
+      {inspectedRun && (() => {
+        const targetPath = inspectedRun.target_path || inspectedRun.title.replace(/^Ran\s+/, "");
+        const workspaceMatch = files.find((f) => f.path === targetPath);
+        const resolvedCode = inspectedRun.source_code || workspaceMatch?.content || "";
+        const codeLines = resolvedCode ? resolvedCode.replace(/\r\n/g, "\n").split("\n") : [];
+
+        return (
+          <div
+            onClick={() => setInspectedRun(null)}
+            className="fixed inset-0 z-50 bg-black/70 flex items-center justify-center p-4"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-4xl max-h-[88vh] flex flex-col rounded-[12px] bg-[#11141a] border border-[#232834] shadow-2xl overflow-hidden"
+            >
+              {/* Modal Header */}
+              <div className="px-5 py-3.5 bg-[#181c24] border-b border-[#232834] flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <FileTypeIcon filename={`file${inspectedRun.ext}`} className="w-5 h-5" />
+                  <div className="min-w-0">
+                    <div className="text-[14px] font-mono font-semibold text-[#f0f2f5] truncate">
+                      {targetPath}
+                    </div>
+                    <div className="flex flex-wrap items-center gap-2 text-[11.5px] text-[#8b949e] mt-0.5">
+                      <span
+                        className={`inline-flex items-center gap-1 font-mono ${
+                          inspectedRun.ok ? "text-[#72D690]" : "text-[#FF7A8A]"
+                        }`}
+                      >
+                        {inspectedRun.ok ? (
+                          <CheckCircle2 className="w-3 h-3" />
+                        ) : (
+                          <XCircle className="w-3 h-3" />
+                        )}
+                        {inspectedRun.outcome}
+                      </span>
+                      {inspectedRun.runtime_id && (
+                        <span>• {inspectedRun.runtime_id}</span>
+                      )}
+                      {inspectedRun.exit_code !== undefined && (
+                        <span>• exit={inspectedRun.exit_code}</span>
+                      )}
+                      <span>
+                        •{" "}
+                        {inspectedRun.created_at.includes("T")
+                          ? new Date(inspectedRun.created_at).toLocaleString()
+                          : inspectedRun.created_at}
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2 shrink-0">
+                  {resolvedCode && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(resolvedCode);
+                        setCopiedRunCode(true);
+                        setTimeout(() => setCopiedRunCode(false), 1800);
+                      }}
+                      className="px-2.5 py-1.5 rounded-[6px] bg-[#0a0c10] hover:bg-[#232834] border border-[#232834] text-[12px] text-[#f0f2f5] inline-flex items-center gap-1.5"
+                    >
+                      {copiedRunCode ? (
+                        <>
+                          <Check className="w-3.5 h-3.5 text-[#72D690]" />
+                          Copied
+                        </>
+                      ) : (
+                        <>
+                          <Copy className="w-3.5 h-3.5" />
+                          Copy Code
+                        </>
+                      )}
+                    </button>
+                  )}
+
+                  {(workspaceMatch || resolvedCode) && (
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (workspaceMatch) {
+                          selectFile(workspaceMatch.path);
+                        } else if (resolvedCode) {
+                          const snapshotName = targetPath.split("/").pop() || `history${inspectedRun.ext}`;
+                          await createFile(snapshotName);
+                          updateFileContent(snapshotName, resolvedCode);
+                        }
+                        setInspectedRun(null);
+                        setActiveScreen("editor");
+                      }}
+                      className="px-3 py-1.5 rounded-[6px] bg-[#F2B441] hover:bg-[#f5bf5b] text-[#0a0c10] text-[12px] font-semibold inline-flex items-center gap-1.5"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Open in Editor
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    onClick={() => setInspectedRun(null)}
+                    className="p-1.5 rounded-[6px] hover:bg-[#232834] text-[#8b949e] hover:text-[#f0f2f5]"
+                    aria-label="Close execution inspector"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+              </div>
+
+              {/* Modal Body: Code + Output */}
+              <div className="flex-1 min-h-0 overflow-y-auto p-5 space-y-4 bg-[#0a0c10]">
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between text-[11.5px] font-semibold uppercase tracking-wider text-[#8b949e]">
+                    <span className="inline-flex items-center gap-1.5">
+                      <Code2 className="w-3.5 h-3.5 text-[#F2B441]" />
+                      Executed Code
+                      {!inspectedRun.source_code && workspaceMatch && (
+                        <span className="normal-case font-normal text-[#8b949e]">
+                          (loaded from workspace file)
+                        </span>
+                      )}
+                    </span>
+                    {codeLines.length > 0 && (
+                      <span className="font-mono text-[11px]">{codeLines.length} lines</span>
+                    )}
+                  </div>
+
+                  {resolvedCode ? (
+                    <div className="rounded-[8px] border border-[#232834] bg-[#11141a] overflow-x-auto max-h-[340px] overflow-y-auto">
+                      <table className="w-full border-collapse font-mono text-[12.5px] leading-[20px]">
+                        <tbody>
+                          {codeLines.map((ln, idx) => (
+                            <tr key={idx} className="hover:bg-[#181c24]/70">
+                              <td className="select-none text-right pr-3 pl-3 py-0.5 text-[#8b949e]/60 w-10 border-r border-[#232834] align-top">
+                                {idx + 1}
+                              </td>
+                              <td className="pl-3 pr-4 py-0.5 text-[#fdfaf2] whitespace-pre">
+                                {ln || " "}
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  ) : (
+                    <div className="p-4 rounded-[8px] border border-[#232834] bg-[#11141a] text-[12.5px] text-[#8b949e]">
+                      Source code snapshot was not captured for this earlier run. Any new run saves the full executed code automatically.
+                    </div>
+                  )}
+                </div>
+
+                {(inspectedRun.stdout || inspectedRun.stderr) && (
+                  <div className="space-y-2">
+                    <div className="text-[11.5px] font-semibold uppercase tracking-wider text-[#8b949e] inline-flex items-center gap-1.5">
+                      <Terminal className="w-3.5 h-3.5 text-[#72D690]" />
+                      Execution Output
+                    </div>
+
+                    {inspectedRun.stdout && (
+                      <pre className="p-3.5 rounded-[8px] border border-[#232834] bg-[#11141a] font-mono text-[12.5px] leading-[19px] text-[#e9ebf4] whitespace-pre-wrap break-words max-h-[200px] overflow-y-auto">
+                        {inspectedRun.stdout}
+                      </pre>
+                    )}
+
+                    {inspectedRun.stderr && (
+                      <pre className="p-3.5 rounded-[8px] border border-[#FF7A8A]/40 bg-[#11141a] font-mono text-[12.5px] leading-[19px] text-[#FF7A8A] whitespace-pre-wrap break-words max-h-[200px] overflow-y-auto">
+                        {inspectedRun.stderr}
+                      </pre>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 }
